@@ -161,8 +161,9 @@ async function cargarCatalogo(){
  nuevosLocales();if(cur){const k=cur.k;const n=(tipo==='tramo'?tramos:buzones).find(x=>x.k===k);if(n&&!Object.keys(edits).length)elegir(n)}
 }
 function nuevosLocales(){if(!CAT)return;
- for(const r of rows){if(r.tipo==='nuevo_buzon'&&!r.aplicado&&!buzones.some(b=>b.k===norm(r.nombre)))buzones.push({n:r.nombre,c:r.cuadrante,e:r.estadoRed,v:[],k:norm(r.nombre),nuevo:1});
-  if(r.tipo==='nuevo_tramo'&&!r.aplicado&&!tramos.some(t=>t.k===norm(r.nombre)))tramos.push({n:r.nombre,c:'',e:r.estadoRed,v:[],k:norm(r.nombre),parts:[norm(r.ini),norm(r.fin)],nuevo:1});}
+ const vv=(t,m)=>FL[t].map(x=>x.c in m&&m[x.c]!==''&&m[x.c]!==undefined?m[x.c]:null);
+ for(const r of rows){if(r.tipo==='nuevo_buzon'&&!r.aplicado&&!buzones.some(b=>b.k===norm(r.nombre)))buzones.push({n:r.nombre,c:r.cuadrante,e:r.estadoRed,v:vv('buzon',{'ESTADO DE BUZON':r.estadoRed,'CUADRANTE':r.cuadrante,'COTA TAPA':r.cotaTapa,'COTA FONDO':r.cotaFondo,'OBSERVACION':r.obs}),k:norm(r.nombre),nuevo:1});
+  if(r.tipo==='nuevo_tramo'&&!r.aplicado&&!tramos.some(t=>t.k===norm(r.nombre)))tramos.push({n:r.nombre,c:'',e:r.estadoRed,v:vv('tramo',{'ESTADO TRAMO':r.estadoRed,'LH':r.lh}),k:norm(r.nombre),parts:[norm(r.ini),norm(r.fin)],nuevo:1});}
  $('dlb').innerHTML=buzones.map(b=>`<option value="${esc(b.n)}">`).join('');}
 // --- búsqueda ---
 function buscar(q){const list=tipo==='tramo'?tramos:buzones;const k=norm(q);if(!k)return[];

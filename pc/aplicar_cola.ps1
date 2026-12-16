@@ -66,6 +66,13 @@ function Indice($h, $keyName) {
   return $h.idx[$keyName]
 }
 function Escribir($cell, $valor) { if ($Aplicar) { [void]$cell.GetType().InvokeMember('Value2', [Reflection.BindingFlags]::SetProperty, $null, $cell, @($valor)) } }
+function Igual($act, $antes, $t) {
+  if ($null -eq $antes -or [string]$antes -eq '') { return $false }
+  if (($t -eq 'date' -or $t -eq 'month') -and $act -is [double]) { $d = [datetime]::FromOADate($act); $act = if ($t -eq 'date') { $d.ToString('yyyy-MM-dd') } else { $d.ToString('yyyy-MM') } }
+  $da = 0.0; $db = 0.0
+  if ([double]::TryParse([string]$act, [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$da) -and [double]::TryParse([string]$antes, [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$db)) { return [Math]::Abs($da - $db) -lt 1e-6 }
+  return ([string]$act).Trim().ToUpper() -eq ([string]$antes).Trim().ToUpper()
+}
 function FechaOA($s) { return ([datetime]::ParseExact($s, 'yyyy-MM-dd', $null)).ToOADate() }
 
 
@@ -215,7 +222,7 @@ try {
           if ($igual) { continue }
           if ($c.t -eq 'st') {
             if ($actS -eq 'APROBADO') { $conf += "$($c.l): ya APROBADO en Excel"; continue }
-          } elseif (-not $vacio) { $conf += "$($c.l): Excel tiene '$act', campo pedía '$nuevo'"; continue }
+          } elseif (-not $vacio -and -not (Igual $act $c.antes $c.t)) { $conf += "$($c.l): Excel tiene '$act', campo pedía '$nuevo'"; continue }
           if ($null -eq $val -or ($val -is [string] -and $val -eq '')) { $omit += "$($c.l): borrar no permitido"; continue }
           Escribir $cell $val; $sim[$sk] = $val; $hechos += $c.l; $out.escritos += "$($c.h)|$($c.c)"
           # estado APROBADO sin fecha en el registro: poner la fecha del día si la celda de fecha está vacía
