@@ -32,6 +32,7 @@ try {
     if (Test-Path $rs) { $sim = @(Get-Content -Raw -Encoding UTF8 $rs | ConvertFrom-Json); Log ('Simulacion: ' + (($sim | Group-Object resultado | ForEach-Object { "$($_.Count) $($_.Name)" }) -join ', ')) }
     else { throw 'La simulacion no genero resultado' }
     & powershell -NoProfile -ExecutionPolicy Bypass -File $aplicar -Cola $cola -Aplicar -Resultado $ra @excelArgs | Out-Null
+    if ($LASTEXITCODE -eq 3) { Log 'Excel con cambios sin guardar o en edicion: se reintenta en 5 min'; return }
     if (-not (Test-Path $ra)) { throw 'La aplicacion no genero resultado' }
     $res = @(Get-Content -Raw -Encoding UTF8 $ra | ConvertFrom-Json)
     $items = @()

@@ -37,6 +37,8 @@ if (-not $wb) {
   if (-not $xl) { $xl = New-Object -ComObject Excel.Application; $xl.Visible = $false; $propio = $true }
   $wb = $xl.Workbooks.Open($Excel)
 }
+# no escribir si el usuario tiene cambios sin guardar o Excel está ocupado (se reintenta en la siguiente corrida)
+if ($Aplicar -and ((-not $xl.Ready) -or (-not $wb.Saved))) { Write-Host 'OCUPADO: Excel tiene cambios sin guardar o una celda en edición'; exit 3 }
 $calc = $xl.Calculation
 
 $cache = @{}
@@ -81,7 +83,7 @@ if ($Catalogo) {
     if ($v -is [double]) { if ([Math]::Floor($v) -eq $v -and [Math]::Abs($v) -lt 1e15) { return [int64]$v }; return [Math]::Round($v, 4) }
     return $v
   }
-  function Datos($n) { $h = Hoja $n; $lc = ($h.hdr.Values | Measure-Object -Maximum).Maximum; return $h.ws.Range($h.ws.Cells(3,1), $h.ws.Cells($h.lastRow, $lc)).Value2 }
+  function Datos($n) { $h = Hoja $n; $lc = ($h.hdr.Values | Measure-Object -Maximum).Maximum; return ,($h.ws.Range($h.ws.Cells(3,1), $h.ws.Cells($h.lastRow, $lc)).Value2) }
   $FT = Plano $sch.tramo; $FB = Plano $sch.buzon
   $D = @{}; foreach ($n in 'TOPOGRAFIA','MECANICA DE SUELOS','ALCANTARILLADO','DATA BUZONES') { $D[$n] = Datos $n }
   $filaDe = @{}
