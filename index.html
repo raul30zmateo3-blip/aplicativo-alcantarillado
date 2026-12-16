@@ -210,19 +210,20 @@ function estadoBar(){const n=Object.keys(edits).length;$('save').disabled=!(n&&d
  const ap=Object.keys(edits).map(Number).filter(i=>FL[tipo][i].t==='st'&&valExcel(i)==='APROBADO');if(ap.length)w.push('Algunos estados ya están APROBADO en el Excel y no se sobrescriben.');
  $('warn').textContent=w.join(' ');$('save').dataset.c=''}
 $('save').onclick=async()=>{if(!db||!cur)return;const F=FL[tipo];const ks=Object.keys(edits).map(Number);if(!ks.length)return;
- const r={tipo:'cambios',objeto:tipo,nombre:cur.n,cambios:ks.map(i=>({h:F[i].h,c:F[i].c,t:F[i].t,l:F[i].blk+' · '+F[i].l,v:edits[i],antes:valExcel(i)})),creado:Date.now()};
+ const r={tipo:'cambios',objeto:tipo,nombre:cur.n,cambios:ks.map(i=>({h:F[i].h,c:F[i].c,t:F[i].t,d:F[i].d||'',l:F[i].blk+' · '+F[i].l,v:edits[i],antes:valExcel(i)})),creado:Date.now()};
  $('save').disabled=true;
  try{await guardar(r);toast('Guardado en la cola: '+cur.n+' ('+ks.length+')');edits={};hist=[];pintarFicha();estadoBar()}catch(err){toast('No se pudo guardar: '+(err.message||err));$('save').disabled=false}};
 // --- nuevo ---
 $('ntipo').onclick=e=>{const b=e.target.closest('button');if(!b)return;setSeg($('ntipo'),b.dataset.v);$('fb').hidden=b.dataset.v!=='buzon';$('ft').hidden=b.dataset.v!=='tramo'};
 $('fb').onsubmit=async e=>{e.preventDefault();if(!db)return toast('Sin conexión a la base');const d=$('bd').value.trim().toUpperCase(),n=$('bn').value.trim().toUpperCase(),nombre=d+'-'+n;
  if(buzones.some(b=>b.k===norm(nombre))){$('bw').textContent=nombre+' ya existe en el Excel o en la cola.';return}
- try{await guardar({tipo:'nuevo_buzon',objeto:'buzon',nombre,denominacion:d,numero:n,cuadrante:$('bc').value,estadoRed:$('be').value,cotaTapa:$('bt').value.replace(',','.'),cotaFondo:$('bf').value.replace(',','.'),obs:$('bo').value.trim(),creado:Date.now()});$('fb').reset();$('bw').textContent='';toast('Buzón '+nombre+' en cola. Ya puedes llenar su ficha en Registrar.')}catch(err){toast('No se pudo guardar')}};
+ try{await guardar({tipo:'nuevo_buzon',objeto:'buzon',nombre,denominacion:d,numero:n,cuadrante:$('bc').value,estadoRed:$('be').value,cotaTapa:$('bt').value.replace(',','.'),cotaFondo:$('bf').value.replace(',','.'),obs:$('bo').value.trim(),creado:Date.now()});$('fb').reset();$('bw').textContent='';toast('Buzón '+nombre+' en cola. Marca sus partidas aprobadas con su fecha.');abrirNuevo('buzon',nombre)}catch(err){toast('No se pudo guardar')}};
 $('ft').onsubmit=async e=>{e.preventDefault();if(!db)return toast('Sin conexión a la base');const fx=v=>{const b=buzones.find(b=>b.k===norm(v));return b?b.n:v.trim().toUpperCase()};const i=fx($('ti').value),f=fx($('tf').value),nombre=i+' al '+f;
  if(tramos.some(t=>t.k===norm(nombre))){$('tw').textContent=nombre+' ya existe.';return}
  const miss=[i,f].filter(v=>!buzones.some(b=>b.k===norm(v)));
  if(miss.length){$('tw').textContent='Primero agrega como buzón nuevo: '+miss.join(' y ')+'.';return}
- try{await guardar({tipo:'nuevo_tramo',objeto:'tramo',nombre,ini:i,fin:f,estadoRed:$('te').value,lh:$('tl').value.replace(',','.'),obs:$('to').value.trim(),creado:Date.now()});$('ft').reset();$('tw').textContent='';toast('Tramo '+nombre+' en cola. Ya puedes llenar su ficha en Registrar.')}catch(err){toast('No se pudo guardar')}};
+ try{await guardar({tipo:'nuevo_tramo',objeto:'tramo',nombre,ini:i,fin:f,estadoRed:$('te').value,lh:$('tl').value.replace(',','.'),obs:$('to').value.trim(),creado:Date.now()});$('ft').reset();$('tw').textContent='';toast('Tramo '+nombre+' en cola. Marca sus partidas aprobadas con su fecha.');abrirNuevo('tramo',nombre)}catch(err){toast('No se pudo guardar')}};
+async function abrirNuevo(t,nombre){await refrescar();document.querySelector('nav button[data-tab=reg]').click();tipo=t;setSeg($('tipo'),t);const x=(t==='tramo'?tramos:buzones).find(z=>z.k===norm(nombre));if(x)elegir(x)}
 // --- pestañas y cola ---
 document.querySelector('nav').onclick=e=>{const b=e.target.closest('button');if(!b)return;for(const x of document.querySelectorAll('nav button'))x.setAttribute('aria-selected',x===b);for(const s of ['reg','nuevo','cola'])$(s).hidden=s!==b.dataset.tab};
 function linea(r,del){let t;

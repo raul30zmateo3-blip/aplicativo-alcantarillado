@@ -197,10 +197,12 @@ try {
           $h = Hoja $c.h; $idx = Indice $h $CLAVE[$c.h]; $k = Norm $r.nombre
           if (-not $idx.ContainsKey($k)) { $omit += "$($c.l): no está en $($c.h)"; continue }
           $fila = $idx[$k]; $cell = $h.ws.Cells($fila, (Col $h $c.c))
-          if ($cell.HasFormula) { $omit += "$($c.l): es fórmula"; continue }
+          $congela = $cell.HasFormula -and ($c.t -eq 'date') -and ([string]$cell.Formula -match 'TODAY\(\)')
+          if ($cell.HasFormula -and -not $congela) { $omit += "$($c.l): es fórmula"; continue }
           $act = $cell.Value2; $sk = "$($c.h)|$fila|$($c.c)"
           if ($sim.ContainsKey($sk)) { $act = $sim[$sk] }
           $vacio = ($null -eq $act) -or ([string]$act).Trim() -eq '' -or (($c.t -eq 'date' -or $c.t -eq 'month') -and $act -is [double] -and $act -eq 0)
+          if ($congela) { $vacio = $true }
           $nuevo = [string]$c.v
           switch ($c.t) {
             'date'  { $val = if ($nuevo) { FechaOA $nuevo } else { $null } }
@@ -216,6 +218,15 @@ try {
           } elseif (-not $vacio) { $conf += "$($c.l): Excel tiene '$act', campo pedía '$nuevo'"; continue }
           if ($null -eq $val -or ($val -is [string] -and $val -eq '')) { $omit += "$($c.l): borrar no permitido"; continue }
           Escribir $cell $val; $sim[$sk] = $val; $hechos += $c.l; $out.escritos += "$($c.h)|$($c.c)"
+          # estado APROBADO sin fecha en el registro: poner la fecha del día si la celda de fecha está vacía
+          if ($c.t -eq 'st' -and $nuevo -eq 'APROBADO' -and $c.d -and -not (@($r.cambios) | Where-Object { $_.h -eq $c.h -and $_.c -eq $c.d })) {
+            $cd = $h.ws.Cells($fila, (Col $h $c.d)); $dk = "$($c.h)|$fila|$($c.d)"
+            $dv = if ($sim.ContainsKey($dk)) { $sim[$dk] } else { $cd.Value2 }
+            $dcong = $cd.HasFormula -and ([string]$cd.Formula -match 'TODAY\(\)')
+            if ((-not $cd.HasFormula -or $dcong) -and ($dcong -or $null -eq $dv -or ([string]$dv).Trim() -eq '' -or ($dv -is [double] -and $dv -eq 0))) {
+              $hoy = (Get-Date).Date.ToOADate(); Escribir $cd $hoy; $sim[$dk] = $hoy; $hechos += "$($c.l) (fecha de hoy)"; $out.escritos += "$($c.h)|$($c.d)"
+            }
+          }
         }
         $out.partida = ($r.cambios | ForEach-Object { $_.l }) -join ' | '
         $out.resultado = if ($conf -or $omit) { if ($hechos) { 'parcial' } else { 'conflicto' } } elseif ($hechos) { 'aplicado' } else { 'igual' }
