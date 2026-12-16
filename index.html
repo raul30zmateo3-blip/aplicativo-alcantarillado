@@ -126,7 +126,7 @@ details.sec>summary .cnt{font:600 12px Inter,sans-serif;background:var(--lime);c
 <section id="cola" hidden>
  <div class="st" id="dbst">Conectando…</div>
  <div id="pend"></div>
- <details><summary>Ya aplicados al Excel</summary><div id="hecho"></div></details>
+ <details id="dh"><summary id="sh">▸ Ya aplicados al Excel</summary><div id="hecho"></div></details>
  <button class="ghost" id="salir" style="margin-top:20px">Cambiar de usuario</button>
 </section>
 </main>
@@ -239,7 +239,8 @@ function linea(r,del){let t;
 function pintarCola(){const p=rows.filter(r=>!r.aplicado),h=rows.filter(r=>r.aplicado);
  $('pend').innerHTML=p.length?p.map(r=>linea(r,1)).join(''):'<div class="empty">No hay registros pendientes de pasar al Excel.</div>';
  $('hecho').innerHTML=h.length?h.slice(0,100).map(r=>linea(r,0)).join(''):'<div class="empty">Nada aplicado todavía.</div>';
- $('nq').hidden=!p.length;$('nq').textContent=p.length;$('sub').textContent=p.length?p.length+' registro(s) en cola para el Excel':'Llena la ficha del tramo o buzón y queda en cola para el Excel'}
+ $('sh').textContent=($('dh').open?'▾':'▸')+' Ya aplicados al Excel ('+h.length+') · toca para ver';$('nq').hidden=!p.length;$('nq').textContent=p.length;$('sub').textContent=p.length?p.length+' registro(s) en cola para el Excel':'Llena la ficha del tramo o buzón y queda en cola para el Excel'}
+$('dh').ontoggle=()=>pintarCola();
 $('pend').onclick=async e=>{const b=e.target.closest('[data-del]');if(!b)return;if(b.dataset.c!=='1'){b.dataset.c='1';b.textContent='¿Seguro?';return}try{await rpc('campo_quitar',{p_codigo:codigo,p_id:b.dataset.del,p_autor:me});refrescar()}catch(err){toast('No se pudo quitar')}};
 async function guardar(d){const id=await rpc('campo_guardar',{p_codigo:codigo,p_data:d,p_autor:me});refrescar();return id}
 let firma='';
