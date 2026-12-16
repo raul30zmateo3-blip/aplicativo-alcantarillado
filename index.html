@@ -140,8 +140,8 @@ const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth
 const toast=m=>{const t=$('toast');t.textContent=m;t.classList.add('on');clearTimeout(toast.h);toast.h=setTimeout(()=>t.classList.remove('on'),2800)};
 const tag=e=>`<span class="tag ${['PROYECTADA','REHABILITADA','ADICIONAL'].includes(e)?e:'otro'}">${esc(e||'—')}</span>`;
 const hora=ms=>{const f=new Date(ms);return f.toLocaleDateString('es-PE',{day:'2-digit',month:'short'})+' '+f.toLocaleTimeString('es-PE',{hour:'2-digit',minute:'2-digit'})};
-const CFG={url:'__SUPABASE_URL__',key:'__SUPABASE_ANON__'};
-async function rpc(fn,args){const r=await fetch(CFG.url+'/rest/v1/rpc/'+fn,{method:'POST',headers:{apikey:CFG.key,Authorization:'Bearer '+CFG.key,'Content-Type':'application/json'},body:JSON.stringify(args)});const t=await r.text();if(!r.ok){let m=t;try{m=JSON.parse(t).message||t}catch(e){}throw new Error(m)}return t?JSON.parse(t):null}
+const CFG={url:'https://fpslvntrmgbllbpkulfz.supabase.co',key:'sb_publishable_KdsaVx_3kpfaYLtwSvOJKA_BG71fOLT'};
+async function rpc(fn,args){const r=await fetch(CFG.url+'/rest/v1/rpc/'+fn,{method:'POST',headers:{apikey:CFG.key,...(CFG.key.startsWith('sb_')?{}:{Authorization:'Bearer '+CFG.key}),'Content-Type':'application/json'},body:JSON.stringify(args)});const t=await r.text();if(!r.ok){let m=t;try{m=JSON.parse(t).message||t}catch(e){}throw new Error(m)}return t?JSON.parse(t):null}
 const LS={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
 let codigo=LS.get('cc_codigo')||'',me=LS.get('cc_nombre')||'';
 let CAT=null,SCH={},FL={},tramos=[],buzones=[],tipo='tramo',cur=null,edits={},hist=[],rows=[],db=null;

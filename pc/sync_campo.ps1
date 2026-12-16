@@ -7,7 +7,7 @@ function Log($m) { $l = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + '  ' + $m; Ad
 function Rpc($fn, $body) {
   $json = ConvertTo-Json -InputObject $body -Depth 12 -Compress
   $bytes = [Text.Encoding]::UTF8.GetBytes($json)
-  $h = @{ apikey = $cfg.key; Authorization = "Bearer $($cfg.key)" }
+  $h = @{ apikey = $cfg.key }; if (-not $cfg.key.StartsWith('sb_')) { $h.Authorization = "Bearer $($cfg.key)" }
   $r = Invoke-WebRequest -UseBasicParsing -Method Post -Uri "$($cfg.url)/rest/v1/rpc/$fn" -Headers $h -ContentType 'application/json; charset=utf-8' -Body $bytes
   $txt = [Text.Encoding]::UTF8.GetString($r.RawContentStream.ToArray())
   if ($txt) { return ($txt | ConvertFrom-Json) } else { return $null }
@@ -64,7 +64,7 @@ try {
     if (-not (Test-Path $cat)) { throw 'No se genero el catalogo' }
     $json = [IO.File]::ReadAllText($cat)
     $body = '{"p_codigo":' + (ConvertTo-Json $cfg.admin) + ',"p_data":' + $json + '}'
-    $h = @{ apikey = $cfg.key; Authorization = "Bearer $($cfg.key)" }
+    $h = @{ apikey = $cfg.key }; if (-not $cfg.key.StartsWith('sb_')) { $h.Authorization = "Bearer $($cfg.key)" }
     [void](Invoke-WebRequest -UseBasicParsing -Method Post -Uri "$($cfg.url)/rest/v1/rpc/admin_catalogo" -Headers $h -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body)))
     Set-Content $estado ([string]((Get-Item -LiteralPath $xlsx).LastWriteTimeUtc.Ticks))
     Log 'Catalogo actualizado en la app'
