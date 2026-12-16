@@ -1,0 +1,237 @@
+﻿# Aplica la cola del aplicativo de campo al Excel V. CONTROL REDES ALCANTARILLADO - PASCO
+# Uso:  powershell -ExecutionPolicy Bypass -File aplicar_cola.ps1 -Cola cola.json            (simula, no escribe)
+#       powershell -ExecutionPolicy Bypass -File aplicar_cola.ps1 -Cola cola.json -Aplicar   (respaldo + escribe + guarda)
+param(
+  [string]$Cola = '',
+  [string]$Catalogo = '',
+  [string]$Esquema = '',
+  [string]$Excel = "$env:USERPROFILE\OneDrive\04 CONTROL Y PLANIFICACIÓN\4. REPORTES\2. CONSOLIDADO\V. CONTROL REDES ALCANTARILLADO - PASCO.xlsx",
+  [switch]$Aplicar,
+  [string]$Resultado = '',
+  [string]$Salida = ''
+)
+$ErrorActionPreference = 'Stop'
+if (-not $Salida) { $Salida = Join-Path (Split-Path -Parent $Excel) 'APP_CAMPO' }
+$salida = $Salida
+New-Item -ItemType Directory -Force -Path $salida | Out-Null
+$stamp = Get-Date -Format 'yyyyMMdd_HHmm'
+
+function Norm([object]$s) {
+  if ($null -eq $s) { return '' }
+  $t = ([string]$s).ToUpper().Normalize([Text.NormalizationForm]::FormD)
+  $t = -join ($t.ToCharArray() | Where-Object { [Globalization.CharUnicodeInfo]::GetUnicodeCategory($_) -ne 'NonSpacingMark' })
+  $t = $t -replace "[´``']", 'Q'
+  $t = [regex]::Replace($t, '\d+', { param($m) [string][int64]$m.Value })
+  return ($t -replace '[^A-Z0-9Q]', '')
+}
+
+$B = 'DATA BUZONES'
+$CLAVE = @{ 'TOPOGRAFIA'='NOMBRE TRAMO'; 'MECANICA DE SUELOS'='NOMBRE TRAMO'; 'ALCANTARILLADO'='NOMBRE TRAMO'; 'DATA BUZONES'='BZ' }
+
+# --- abrir Excel (usa el libro si ya está abierto) ---
+$nombreLibro = Split-Path -Leaf $Excel
+$xl = $null; $wb = $null; $propio = $false
+try { $xl = [Runtime.InteropServices.Marshal]::GetActiveObject('Excel.Application') } catch {}
+if ($xl) { foreach ($w in $xl.Workbooks) { if ($w.Name -eq $nombreLibro) { $wb = $w } } }
+if (-not $wb) {
+  if (-not $xl) { $xl = New-Object -ComObject Excel.Application; $xl.Visible = $false; $propio = $true }
+  $wb = $xl.Workbooks.Open($Excel)
+}
+$calc = $xl.Calculation
+
+$cache = @{}
+function Hoja($n) {
+  if (-not $cache.ContainsKey($n)) {
+    $ws = $wb.Worksheets.Item($n)
+    $used = $ws.UsedRange
+    $lastCol = $used.Column + $used.Columns.Count - 1
+    $lastRow = $used.Row + $used.Rows.Count - 1
+    $hdr = @{}
+    $h = $ws.Range($ws.Cells(2,1), $ws.Cells(2,$lastCol)).Value2
+    for ($c = 1; $c -le $lastCol; $c++) { $v = [string]$h[1,$c]; if ($v -and -not $hdr.ContainsKey($v.Trim())) { $hdr[$v.Trim()] = $c } }
+    $cache[$n] = @{ ws = $ws; hdr = $hdr; lastRow = $lastRow; idx = @{} }
+  }
+  return $cache[$n]
+}
+function Col($h, $name) { if (-not $name) { return 0 }; if (-not $h.hdr.ContainsKey($name)) { throw "No encuentro la columna '$name' en la hoja $($h.ws.Name)" }; return $h.hdr[$name] }
+function Indice($h, $keyName) {
+  if (-not $h.idx.ContainsKey($keyName)) {
+    $c = Col $h $keyName; $map = @{}
+    $vals = $h.ws.Range($h.ws.Cells(3,$c), $h.ws.Cells($h.lastRow,$c)).Value2
+    for ($r = 1; $r -le $vals.GetLength(0); $r++) { $k = Norm $vals[$r,1]; if ($k -and $k -ne 'AL' -and -not $map.ContainsKey($k)) { $map[$k] = $r + 2 } }
+    $h.idx[$keyName] = $map
+  }
+  return $h.idx[$keyName]
+}
+function Escribir($cell, $valor) { if ($Aplicar) { [void]$cell.GetType().InvokeMember('Value2', [Reflection.BindingFlags]::SetProperty, $null, $cell, @($valor)) } }
+function FechaOA($s) { return ([datetime]::ParseExact($s, 'yyyy-MM-dd', $null)).ToOADate() }
+
+
+# --- modo catálogo: exporta los valores actuales del Excel para la app ---
+if ($Catalogo) {
+  $sch = Get-Content -Raw -Encoding UTF8 $Esquema | ConvertFrom-Json
+  function Plano($s) { $o = @(); foreach ($sec in $s) { foreach ($blk in $sec[1]) { foreach ($f in $blk[1]) { $o += $f } } }; return ,$o }
+  function Conv($v, $t) {
+    if ($null -eq $v) { return $null }
+    if ($v -is [string]) { if ($v.Trim() -eq '') { return $null } }
+    if ($t -eq 'date' -or $t -eq 'month') {
+      if ($v -is [double]) { if ($v -lt 1) { return $null }; $d = [datetime]::FromOADate($v); if ($t -eq 'date') { return $d.ToString('yyyy-MM-dd') } else { return $d.ToString('yyyy-MM') } }
+      return [string]$v
+    }
+    if ($v -is [double]) { if ([Math]::Floor($v) -eq $v -and [Math]::Abs($v) -lt 1e15) { return [int64]$v }; return [Math]::Round($v, 4) }
+    return $v
+  }
+  function Datos($n) { $h = Hoja $n; $lc = ($h.hdr.Values | Measure-Object -Maximum).Maximum; return $h.ws.Range($h.ws.Cells(3,1), $h.ws.Cells($h.lastRow, $lc)).Value2 }
+  $FT = Plano $sch.tramo; $FB = Plano $sch.buzon
+  $D = @{}; foreach ($n in 'TOPOGRAFIA','MECANICA DE SUELOS','ALCANTARILLADO','DATA BUZONES') { $D[$n] = Datos $n }
+  $filaDe = @{}
+  foreach ($n in 'TOPOGRAFIA','MECANICA DE SUELOS','ALCANTARILLADO') {
+    $c = Col (Hoja $n) 'NOMBRE TRAMO'; $m = @{}; $arr = $D[$n]
+    for ($r = 1; $r -le $arr.GetLength(0); $r++) { $v = [string]$arr[$r,$c]; if ($v -and -not $v.StartsWith('-') -and -not $m.ContainsKey($v.Trim())) { $m[$v.Trim()] = $r } }
+    $filaDe[$n] = $m
+  }
+  $hT = Hoja 'TOPOGRAFIA'; $cC = Col $hT 'CUADRANTE'; $cE = Col $hT 'ESTADO TRAMO'
+  $tr = New-Object System.Collections.ArrayList
+  foreach ($name in $filaDe['TOPOGRAFIA'].Keys) {
+    $r0 = $filaDe['TOPOGRAFIA'][$name]; $vals = New-Object System.Collections.ArrayList
+    foreach ($f in $FT) { $rr = $filaDe[$f.h][$name]; if ($rr) { [void]$vals.Add((Conv $D[$f.h][$rr, (Col (Hoja $f.h) $f.c)] $f.t)) } else { [void]$vals.Add($null) } }
+    [void]$tr.Add(@($name, (Conv $D['TOPOGRAFIA'][$r0,$cC] 'num'), $D['TOPOGRAFIA'][$r0,$cE], $vals.ToArray()))
+  }
+  $hB = Hoja $B; $arr = $D[$B]; $cBZ = Col $hB 'BZ'; $cBC = Col $hB 'CUADRANTE'; $cBE = Col $hB 'ESTADO DE BUZON'
+  $colsB = @($FB | ForEach-Object { Col $hB $_.c })
+  $bz = New-Object System.Collections.ArrayList
+  for ($r = 1; $r -le $arr.GetLength(0); $r++) {
+    $n = [string]$arr[$r,$cBZ]; if (-not $n -or $n.Trim() -eq '-' -or $n.Trim() -eq '') { continue }
+    $vals = New-Object System.Collections.ArrayList
+    for ($i = 0; $i -lt $FB.Count; $i++) { [void]$vals.Add((Conv $arr[$r, $colsB[$i]] $FB[$i].t)) }
+    [void]$bz.Add(@($n.Trim(), (Conv $arr[$r,$cBC] 'num'), $arr[$r,$cBE], $vals.ToArray()))
+  }
+  $nt = $wb.Worksheets.Item('NO TOCAR'); $u = $nt.UsedRange; $na = $nt.Range($nt.Cells(1,1), $nt.Cells($u.Row + $u.Rows.Count - 1, 4)).Value2
+  $cu = New-Object System.Collections.ArrayList
+  for ($r = 1; $r -le $na.GetLength(0); $r++) { if ($null -ne $na[$r,1] -and $na[$r,2]) { [void]$cu.Add(@((Conv $na[$r,1] 'num'), $na[$r,2], $na[$r,3], $na[$r,4])) } }
+  $obj = [ordered]@{ fecha = (Get-Date -Format 'dd/MM/yyyy HH:mm'); schema = $sch; t = $tr.ToArray(); b = $bz.ToArray(); cuad = $cu.ToArray() }
+  $json = ConvertTo-Json -InputObject $obj -Depth 12 -Compress
+  [IO.File]::WriteAllText($Catalogo, $json, (New-Object Text.UTF8Encoding $false))
+  if ($propio) { $wb.Close($false); $xl.Quit() }
+  Write-Host "Catalogo: $($tr.Count) tramos, $($bz.Count) buzones"
+  exit 0
+}
+
+$items = Get-Content -Raw -Encoding UTF8 $Cola | ConvertFrom-Json
+$res = New-Object System.Collections.ArrayList
+$sim = @{}  # en simulación recuerda lo que se habría escrito
+
+if ($Aplicar) {
+  $dirResp = Join-Path $salida 'RESPALDOS'; New-Item -ItemType Directory -Force -Path $dirResp | Out-Null
+  $resp = Join-Path $dirResp ("RESPALDO_{0}_{1}" -f $stamp, $wb.Name)
+  $wb.SaveCopyAs($resp)
+  Write-Host "Respaldo: $resp"
+  $xl.Calculation = -4135  # manual mientras escribe
+}
+
+try {
+  # 1) buzones nuevos, 2) tramos nuevos, 3) recalcular, 4) fichas (en orden de llegada)
+  $items = @($items | Sort-Object creado)
+  $orden = @($items | Where-Object { $_.tipo -eq 'nuevo_buzon' }) + @($items | Where-Object { $_.tipo -eq 'nuevo_tramo' }) + @('RECALC') + @($items | Where-Object { $_.tipo -eq 'cambios' })
+  foreach ($r in $orden) {
+    if ($r -eq 'RECALC') { if ($Aplicar) { $xl.Calculate(); foreach ($n in @($cache.Keys)) { $cache[$n].idx = @{} } }; continue }
+    $out = [ordered]@{ id = $r.id; tipo = $r.tipo; nombre = $r.nombre; partida = ''; resultado = ''; detalle = ''; escritos = @() }
+    try {
+      if ($r.tipo -eq 'nuevo_buzon') {
+        $h = Hoja $B; $idx = Indice $h 'BZ'
+        if ($idx.ContainsKey((Norm $r.nombre))) { $out.resultado = 'ya existe'; $out.detalle = "fila $($idx[(Norm $r.nombre)])" }
+        else {
+          $cK = Col $h 'DENOMINACION'; $fila = 0
+          $vals = $h.ws.Range($h.ws.Cells(3,$cK), $h.ws.Cells($h.lastRow,$cK)).Value2
+          $ult = 0; for ($i = 1; $i -le $vals.GetLength(0); $i++) { if ($vals[$i,1]) { $ult = $i } }
+          for ($i = $ult + 1; $i -le $vals.GetLength(0); $i++) { if (-not $vals[$i,1]) { $fila = $i + 2; break } }
+          if (-not $fila) { throw 'No hay filas vacías en la tabla de DATA BUZONES' }
+          $ws = $h.ws
+          $num = [string]$r.numero; $numV = if ($num -match '^\d+$') { [double]$num } else { $num }
+          Escribir $ws.Cells($fila, $cK) ([string]$r.denominacion)
+          Escribir $ws.Cells($fila, (Col $h 'BUZON')) $numV
+          if ($r.cuadrante) { $cv = [string]$r.cuadrante; Escribir $ws.Cells($fila, (Col $h 'CUADRANTE')) $(if ($cv -match '^\d+$') { [double]$cv } else { $cv }) }
+          Escribir $ws.Cells($fila, (Col $h 'ESTADO DE BUZON')) ([string]$r.estadoRed)
+          Escribir $ws.Cells($fila, (Col $h 'INTERVENIDO')) '1'
+          if ($r.cotaTapa) { Escribir $ws.Cells($fila, (Col $h 'COTA TAPA')) ([double]$r.cotaTapa) }
+          if ($r.cotaFondo) { Escribir $ws.Cells($fila, (Col $h 'COTA FONDO')) ([double]$r.cotaFondo) }
+          if ($r.obs) { Escribir $ws.Cells($fila, (Col $h 'OBSERVACION')) ([string]$r.obs) }
+          $idx[(Norm $r.nombre)] = $fila
+          $out.resultado = 'aplicado'; $out.detalle = "fila $fila"
+        }
+      }
+      elseif ($r.tipo -eq 'nuevo_tramo') {
+        $h = Hoja 'TOPOGRAFIA'; $idx = Indice $h 'NOMBRE TRAMO'
+        if ($idx.ContainsKey((Norm $r.nombre))) { $out.resultado = 'ya existe'; $out.detalle = "fila $($idx[(Norm $r.nombre)])" }
+        else {
+          $hb = Hoja $B; $ib = Indice $hb 'BZ'; $partes = @()
+          foreach ($bz in @($r.ini, $r.fin)) {
+            $k = Norm $bz
+            if (-not $ib.ContainsKey($k)) { throw "El buzón $bz no está en DATA BUZONES" }
+            $fb = $ib[$k]
+            $partes += ,@($hb.ws.Cells($fb, (Col $hb 'DENOMINACION')).Value2, $hb.ws.Cells($fb, (Col $hb 'BUZON')).Value2)
+          }
+          $cPF = Col $h 'PF 1'; $fila = 0
+          $lim = [Math]::Min([Math]::Min($h.lastRow, (Hoja 'MECANICA DE SUELOS').lastRow), (Hoja 'ALCANTARILLADO').lastRow)
+          $vals = $h.ws.Range($h.ws.Cells(3,$cPF), $h.ws.Cells($lim,$cPF)).Value2
+          for ($i = 1; $i -le $vals.GetLength(0); $i++) { if (-not $vals[$i,1]) { $fila = $i + 2; break } }
+          if (-not $fila) { throw 'No hay filas vacías en TOPOGRAFIA dentro de las tablas de suelos y alcantarillado' }
+          $ws = $h.ws
+          Escribir $ws.Cells($fila, $cPF) $partes[0][0]
+          Escribir $ws.Cells($fila, (Col $h 'BZ INICIAL')) $partes[0][1]
+          Escribir $ws.Cells($fila, (Col $h 'PF 2')) $partes[1][0]
+          Escribir $ws.Cells($fila, (Col $h 'BZ FINAL')) $partes[1][1]
+          Escribir $ws.Cells($fila, (Col $h 'ESTADO TRAMO')) ([string]$r.estadoRed)
+          Escribir $ws.Cells($fila, (Col $h 'INTERVENIDO')) 1
+          if ($r.lh) { Escribir $ws.Cells($fila, (Col $h 'LH')) ([double]$r.lh) }
+          foreach ($n in 'TOPOGRAFIA','MECANICA DE SUELOS','ALCANTARILLADO') { (Indice (Hoja $n) 'NOMBRE TRAMO')[(Norm $r.nombre)] = $fila }
+          $out.resultado = 'aplicado'; $out.detalle = "fila $fila"
+        }
+      }
+      else {
+        # ficha: lista de cambios campo por campo
+        $hechos = @(); $conf = @(); $omit = @()
+        foreach ($c in $r.cambios) {
+          $h = Hoja $c.h; $idx = Indice $h $CLAVE[$c.h]; $k = Norm $r.nombre
+          if (-not $idx.ContainsKey($k)) { $omit += "$($c.l): no está en $($c.h)"; continue }
+          $fila = $idx[$k]; $cell = $h.ws.Cells($fila, (Col $h $c.c))
+          if ($cell.HasFormula) { $omit += "$($c.l): es fórmula"; continue }
+          $act = $cell.Value2; $sk = "$($c.h)|$fila|$($c.c)"
+          if ($sim.ContainsKey($sk)) { $act = $sim[$sk] }
+          $vacio = ($null -eq $act) -or ([string]$act).Trim() -eq '' -or (($c.t -eq 'date' -or $c.t -eq 'month') -and $act -is [double] -and $act -eq 0)
+          $nuevo = [string]$c.v
+          switch ($c.t) {
+            'date'  { $val = if ($nuevo) { FechaOA $nuevo } else { $null } }
+            'month' { $val = if ($nuevo) { FechaOA ($nuevo + '-01') } else { $null } }
+            'num'   { $val = if ($nuevo) { [double]::Parse($nuevo, [Globalization.CultureInfo]::InvariantCulture) } else { $null } }
+            default { $val = if ($nuevo -match '^\d+$' -and ($act -is [double] -or $vacio) -and ($c.t -ne 'txt' -or $c.c -eq 'CUADRANTE')) { [double]$nuevo } else { $nuevo } }
+          }
+          $actS = ([string]$act).Trim().ToUpper()
+          $igual = (-not $vacio) -and ((($val -is [double]) -and ($act -is [double]) -and [Math]::Abs($act - $val) -lt 1e-6) -or ($actS -eq ([string]$val).Trim().ToUpper()))
+          if ($igual) { continue }
+          if ($c.t -eq 'st') {
+            if ($actS -eq 'APROBADO') { $conf += "$($c.l): ya APROBADO en Excel"; continue }
+          } elseif (-not $vacio) { $conf += "$($c.l): Excel tiene '$act', campo pedía '$nuevo'"; continue }
+          if ($null -eq $val -or ($val -is [string] -and $val -eq '')) { $omit += "$($c.l): borrar no permitido"; continue }
+          Escribir $cell $val; $sim[$sk] = $val; $hechos += $c.l; $out.escritos += "$($c.h)|$($c.c)"
+        }
+        $out.partida = ($r.cambios | ForEach-Object { $_.l }) -join ' | '
+        $out.resultado = if ($conf -or $omit) { if ($hechos) { 'parcial' } else { 'conflicto' } } elseif ($hechos) { 'aplicado' } else { 'igual' }
+        $out.detalle = (@("escritos: $($hechos.Count)") + $conf + $omit) -join ' · '
+      }
+    } catch { $out.resultado = 'error'; $out.detalle = $_.Exception.Message }
+    [void]$res.Add([pscustomobject]$out)
+  }
+} finally {
+  if ($Aplicar) { $xl.Calculation = $calc; $xl.Calculate(); $wb.Save() }
+  if ($propio) { $wb.Close($false); $xl.Quit() }
+}
+
+$modo = if ($Aplicar) { 'APLICADO' } else { 'SIMULACION' }
+if (-not $Resultado) { $Resultado = Join-Path $salida "resultado_$modo`_$stamp.json" }
+ConvertTo-Json -InputObject @($res) -Depth 4 | Set-Content -Encoding UTF8 $Resultado
+$pend = $res | Where-Object { $_.resultado -in 'no encontrado','error','omitido','conflicto','parcial' }
+if ($pend) { $pend | Export-Csv -NoTypeInformation -Encoding UTF8 (Join-Path $salida "PENDIENTES_CAMPO_$stamp.csv") }
+Write-Host "== $modo =="
+$res | Group-Object resultado | ForEach-Object { Write-Host ("{0,-14} {1}" -f $_.Name, $_.Count) }
+$res | Format-Table nombre, resultado, detalle -AutoSize | Out-String -Width 220 | Write-Host

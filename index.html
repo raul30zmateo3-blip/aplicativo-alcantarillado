@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Aplicativo Alcantarillado</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0c1714);--ink:light-dark(#0d1f1b,#e8f1ee);--mute:light-dark(#5b6b67,#93a6a1);--line:light-dark(#dbe4e1,#24352f);--card:light-dark(#f4f8f6,#13221e);--g:#00463c;--lime:#e6f5c8;--coral:#ff6f59;--ok:#1f9d55;--py:#2e9e44;--re:#2f6fd6;--ad:#e0559b}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+header{background:var(--g);color:#fff;padding:18px 16px 0}
+h1{font:700 26px/1.05 'Inter Tight',sans-serif;margin:0 0 4px;max-width:1000px;margin-inline:auto}
+.sub{color:var(--lime);font-size:14px;max-width:1000px;margin:0 auto 12px}
+nav{display:flex;gap:4px;max-width:1000px;margin:0 auto}
+nav button{flex:1;background:transparent;color:#cfe3dc;border:0;border-bottom:3px solid transparent;padding:12px 4px;font:600 15px Inter,sans-serif;min-height:44px;cursor:pointer}
+nav button[aria-selected=true]{color:#fff;border-color:var(--lime)}
+nav .n{background:var(--coral);color:#fff;border-radius:10px;padding:0 7px;font-size:12px;margin-left:4px}
+main{max-width:1000px;margin:0 auto;padding:16px}
+section[hidden]{display:none}
+label{display:block;font-size:13px;color:var(--mute);margin:14px 0 4px;font-weight:600}
+input,select,textarea{width:100%;font:16px Inter,sans-serif;padding:11px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);min-height:44px}
+textarea{min-height:64px;resize:vertical}
+input:focus,select:focus,textarea:focus,button:focus-visible{outline:3px solid #9fd36b;outline-offset:1px}
+.seg{display:flex;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.seg button{flex:1;border:0;background:var(--bg);color:var(--ink);font:600 15px Inter,sans-serif;min-height:44px;cursor:pointer;border-left:1px solid var(--line)}
+.seg button:first-child{border-left:0}
+.seg button[aria-pressed=true]{background:var(--g);color:#fff}
+.seg.est button[data-v=APROBADO][aria-pressed=true]{background:var(--ok)}
+.seg.est button[data-v=OBSERVADO][aria-pressed=true]{background:var(--coral)}
+.seg.est button[data-v="SIN APROBAR"][aria-pressed=true]{background:#7a8783}
+.row{display:flex;gap:8px;align-items:stretch}
+.row>*{flex:1}
+.mic{flex:none;width:52px;border:0;border-radius:10px;background:var(--g);color:#fff;font-size:20px;cursor:pointer}
+.mic.on{background:var(--coral);animation:p 1s infinite}
+@keyframes p{50%{opacity:.6}}@media(prefers-reduced-motion:reduce){.mic.on{animation:none}}
+.res{list-style:none;margin:6px 0 0;padding:0;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.res:empty{display:none}
+.res li button{display:flex;width:100%;justify-content:space-between;gap:8px;text-align:left;background:var(--bg);color:var(--ink);border:0;border-top:1px solid var(--line);padding:11px 12px;font:15px Inter,sans-serif;min-height:44px;cursor:pointer}
+.res li:first-child button{border-top:0}
+.tag{font-size:12px;font-weight:600;border-radius:6px;padding:2px 7px;color:#fff;white-space:nowrap;align-self:center}
+.PROYECTADA{background:var(--py)}.REHABILITADA{background:var(--re)}.ADICIONAL{background:var(--ad)}.EXISTENTE,.PERITAJE,.OBSERVADO,.otro{background:#7a8783}
+.sel{background:var(--card);border-radius:14px;padding:14px;margin-top:14px}
+.sel h2{font:700 22px/1.1 'Inter Tight',sans-serif;margin:0 0 6px;overflow-wrap:anywhere}
+.meta{color:var(--mute);font-size:14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px;margin-top:6px}
+.pt{display:flex;flex-direction:column;align-items:flex-start;gap:2px;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:10px;padding:9px 10px;font:600 14px Inter,sans-serif;text-align:left;min-height:52px;cursor:pointer}
+.pt small{font-weight:500;font-size:12px}
+.pt[aria-pressed=true]{border:2px solid var(--g);background:light-dark(#e8f3ef,#1a3a32)}
+.sA{color:var(--ok)}.sO{color:var(--coral)}.sS,.sN,.s-{color:var(--mute)}
+.warn{background:light-dark(#fff1ee,#3a1d18);color:light-dark(#8a2b1d,#ffb4a6);border-radius:10px;padding:10px 12px;margin-top:10px;font-size:14px}
+.warn:empty{display:none}
+.go{width:100%;margin-top:18px;background:var(--g);color:#fff;border:0;border-radius:12px;font:700 17px Inter,sans-serif;min-height:52px;cursor:pointer}
+.go:disabled{opacity:.45;cursor:default}
+.ghost{background:transparent;border:1px solid var(--line);color:var(--ink);border-radius:10px;padding:8px 12px;font:600 14px Inter,sans-serif;min-height:40px;cursor:pointer}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 10px}
+.it{border-bottom:1px solid var(--line);padding:12px 0;display:flex;gap:10px;justify-content:space-between;align-items:flex-start}
+.it b{overflow-wrap:anywhere}
+.it .meta{font-size:13px}
+.empty{color:var(--mute);padding:20px 0}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:12px;font-weight:600;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw}
+#toast.on{opacity:1}
+.st{font-size:13px;color:var(--mute);margin-top:6px}
+.heard{font-size:14px;color:var(--mute);margin-top:6px;font-style:italic}
+details{margin-top:16px}summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}
+</style><style>
+details.sec{border:1px solid var(--line);border-radius:14px;margin-top:12px;overflow:hidden}
+details.sec>summary{background:var(--g);color:#fff;padding:0 14px;font:700 17px 'Inter Tight',sans-serif;min-height:48px;display:flex;justify-content:space-between;align-items:center;cursor:pointer;margin:0}
+details.sec>summary .cnt{font:600 12px Inter,sans-serif;background:var(--lime);color:var(--g);border-radius:8px;padding:2px 8px}
+.blk{padding:4px 14px 14px;border-top:1px solid var(--line)}
+.blk:first-of-type{border-top:0}
+.blk h3{font:700 15px 'Inter Tight',sans-serif;margin:12px 0 0;color:light-dark(#00463c,#bfe6a0)}
+.fl{margin-top:10px}
+.fl>label{margin:0 0 4px;display:flex;justify-content:space-between;gap:8px}
+.fl .ex{font-weight:500;color:var(--mute);font-size:12px;text-align:right}
+.fl.chg input,.fl.chg select{border:2px solid #f0a020;background:light-dark(#fff8e8,#2e2614)}
+.fl.chg .seg{outline:2px solid #f0a020}
+.fl .q{font-size:12px;color:#b8620a;margin-top:3px}
+.seg.st button{font-size:13px;padding:0 4px}
+.seg.st button[data-v=APROBADO][aria-pressed=true]{background:var(--ok)}
+.seg.st button[data-v=OBSERVADO][aria-pressed=true]{background:var(--coral)}
+.seg.st button[data-v="SIN APROBAR"][aria-pressed=true],.seg.st button[data-v="NO APLICA"][aria-pressed=true]{background:#7a8783}
+.bar{position:sticky;bottom:0;background:var(--bg);padding:10px 0 12px;border-top:1px solid var(--line);margin-top:14px;display:flex;gap:8px}
+.bar .go{margin:0}.bar .ghost{flex:none}
+.cl{font-size:13px;margin:2px 0 0;padding-left:16px;color:var(--ink)}
+.ok{color:var(--ok)}.bad{color:var(--coral)}
+.who{font-weight:600;color:light-dark(#00463c,#bfe6a0)}
+</style>
+</head><body>
+<header><h1>Aplicativo Alcantarillado</h1><div class="sub" id="sub">Llena la ficha del tramo o buzón y queda en cola para el Excel</div>
+<nav role="tablist" hidden><button role="tab" data-tab="reg" aria-selected="true">Registrar</button><button role="tab" data-tab="nuevo" aria-selected="false">Nuevo</button><button role="tab" data-tab="cola" aria-selected="false">Cola<span class="n" id="nq" hidden>0</span></button></nav></header>
+<main>
+<section id="login"><div class="sel"><h2>Ingresar</h2><div class="meta">Pide el código de acceso al responsable de control.</div>
+ <label for="lc">Código de acceso</label><input id="lc" autocomplete="off" autocapitalize="characters" placeholder="PASCO-0000">
+ <label for="ln">Tu nombre</label><input id="ln" autocomplete="name" placeholder="Nombre y apellido">
+ <div class="warn" id="lw"></div><button class="go" id="lgo">Entrar</button></div></section>
+<section id="reg" hidden>
+ <div class="seg" id="tipo"><button data-v="tramo" aria-pressed="true">Tramo</button><button data-v="buzon" aria-pressed="false">Buzón</button></div>
+ <label for="q">Buscar tramo o buzón</label>
+ <input id="q" autocomplete="off" placeholder="Nombre o número de buzón (ej. 2622)">
+ <ul class="res" id="res"></ul>
+ <div class="st" id="load">Cargando catálogo…</div>
+ <div class="sel" id="sel" hidden><h2 id="sn"></h2><div class="meta" id="sm"></div><div class="warn" id="pq"></div></div>
+ <div id="ficha"></div>
+ <div class="bar" id="bar" hidden><button class="ghost" id="undo">Deshacer</button><button class="go" id="save" disabled>Guardar</button></div>
+ <div class="warn" id="warn"></div>
+</section>
+<section id="nuevo" hidden>
+ <div class="seg" id="ntipo"><button data-v="buzon" aria-pressed="true">Buzón nuevo</button><button data-v="tramo" aria-pressed="false">Tramo nuevo</button></div>
+ <form id="fb">
+  <div class="two"><div><label for="bd">Denominación</label><input id="bd" required placeholder="B, BZ, BE, BZ03…"></div><div><label for="bn">Número</label><input id="bn" required placeholder="2621 o 784-A"></div></div>
+  <div class="two"><div><label for="bc">Cuadrante</label><select id="bc" required></select></div><div><label for="be">Estado</label><select id="be"><option>PROYECTADA</option><option>REHABILITADA</option><option>ADICIONAL</option><option>EXISTENTE</option><option>PERITAJE</option></select></div></div>
+  <div class="two"><div><label for="bt">Cota tapa</label><input id="bt" inputmode="decimal" placeholder="4396.79"></div><div><label for="bf">Cota fondo</label><input id="bf" inputmode="decimal" placeholder="4395.49"></div></div>
+  <label for="bo">Observación</label><textarea id="bo"></textarea>
+  <div class="warn" id="bw"></div>
+  <button class="go">Guardar buzón en la cola</button>
+ </form>
+ <form id="ft" hidden>
+  <label for="ti">Buzón inicial</label><input id="ti" required list="dlb" autocomplete="off" placeholder="B-2622">
+  <label for="tf">Buzón final</label><input id="tf" required list="dlb" autocomplete="off" placeholder="B-2724">
+  <datalist id="dlb"></datalist>
+  <div class="two"><div><label for="te">Estado</label><select id="te"><option>PROYECTADA</option><option>REHABILITADA</option><option>ADICIONAL</option></select></div><div><label for="tl">LH (m)</label><input id="tl" inputmode="decimal" placeholder="Opcional"></div></div>
+  <label for="to">Observación</label><textarea id="to"></textarea>
+  <div class="warn" id="tw"></div>
+  <button class="go">Guardar tramo en la cola</button>
+ </form>
+</section>
+<section id="cola" hidden>
+ <div class="st" id="dbst">Conectando…</div>
+ <div id="pend"></div>
+ <details><summary>Ya aplicados al Excel</summary><div id="hecho"></div></details>
+ <button class="ghost" id="salir" style="margin-top:20px">Cambiar de usuario</button>
+</section>
+</main>
+<div id="toast" role="status"></div>
+<script>
+{
+const $=s=>document.getElementById(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const norm=s=>String(s||'').toUpperCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/´|`|'/g,'Q').replace(/\d+/g,d=>String(+d)).replace(/[^A-Z0-9Q]/g,'');
+const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+const toast=m=>{const t=$('toast');t.textContent=m;t.classList.add('on');clearTimeout(toast.h);toast.h=setTimeout(()=>t.classList.remove('on'),2800)};
+const tag=e=>`<span class="tag ${['PROYECTADA','REHABILITADA','ADICIONAL'].includes(e)?e:'otro'}">${esc(e||'—')}</span>`;
+const hora=ms=>{const f=new Date(ms);return f.toLocaleDateString('es-PE',{day:'2-digit',month:'short'})+' '+f.toLocaleTimeString('es-PE',{hour:'2-digit',minute:'2-digit'})};
+const CFG={url:'__SUPABASE_URL__',key:'__SUPABASE_ANON__'};
+async function rpc(fn,args){const r=await fetch(CFG.url+'/rest/v1/rpc/'+fn,{method:'POST',headers:{apikey:CFG.key,Authorization:'Bearer '+CFG.key,'Content-Type':'application/json'},body:JSON.stringify(args)});const t=await r.text();if(!r.ok){let m=t;try{m=JSON.parse(t).message||t}catch(e){}throw new Error(m)}return t?JSON.parse(t):null}
+const LS={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
+let codigo=LS.get('cc_codigo')||'',me=LS.get('cc_nombre')||'';
+let CAT=null,SCH={},FL={},tramos=[],buzones=[],tipo='tramo',cur=null,edits={},hist=[],rows=[],db=null;
+const fkey=x=>x.h+'|'+x.c;
+function flat(S){const o=[];S.forEach((s,si)=>s[1].forEach((b,bi)=>b[1].forEach(x=>o.push({...x,sec:s[0],blk:b[0]}))));return o}
+const quien=a=>a&&a===me?'tú':(a||'Alguien');
+// --- catálogo ---
+async function cargarCatalogo(){
+ $('load').textContent='Cargando catálogo…';
+ try{CAT=await rpc('campo_catalogo',{p_codigo:codigo})}catch(e){$('load').textContent='No se pudo cargar el catálogo: '+e.message;return}
+ if(!CAT){$('load').textContent='El catálogo aún no se ha subido desde la PC.';return}
+ SCH=CAT.schema;FL={tramo:flat(SCH.tramo),buzon:flat(SCH.buzon)};
+ tramos=CAT.t.map(r=>({n:r[0],c:r[1],e:r[2],v:r[3],k:norm(r[0]),parts:String(r[0]).split(/\s+al\s+/i).map(norm)}));
+ buzones=CAT.b.map(r=>({n:r[0],c:r[1],e:r[2],v:r[3],k:norm(r[0])}));
+ $('load').textContent='Catálogo del Excel al '+esc(CAT.fecha)+' · '+tramos.length+' tramos · '+buzones.length+' buzones';
+ $('bc').innerHTML='<option value="">—</option>'+[...new Set((CAT.cuad||[]).map(c=>String(c[0])))].map(c=>`<option>${esc(c)}</option>`).join('');
+ nuevosLocales();if(cur){const k=cur.k;const n=(tipo==='tramo'?tramos:buzones).find(x=>x.k===k);if(n&&!Object.keys(edits).length)elegir(n)}
+}
+function nuevosLocales(){if(!CAT)return;
+ for(const r of rows){if(r.tipo==='nuevo_buzon'&&!r.aplicado&&!buzones.some(b=>b.k===norm(r.nombre)))buzones.push({n:r.nombre,c:r.cuadrante,e:r.estadoRed,v:[],k:norm(r.nombre),nuevo:1});
+  if(r.tipo==='nuevo_tramo'&&!r.aplicado&&!tramos.some(t=>t.k===norm(r.nombre)))tramos.push({n:r.nombre,c:'',e:r.estadoRed,v:[],k:norm(r.nombre),parts:[norm(r.ini),norm(r.fin)],nuevo:1});}
+ $('dlb').innerHTML=buzones.map(b=>`<option value="${esc(b.n)}">`).join('');}
+// --- búsqueda ---
+function buscar(q){const list=tipo==='tramo'?tramos:buzones;const k=norm(q);if(!k)return[];
+ const toks=(q.match(/[A-Za-z]*\s*-?\s*\d+[A-Za-z]?/g)||[]).map(norm).filter(Boolean);
+ return list.map(x=>{let s=0;if(x.k===k)s=100;else if(x.k.includes(k))s=60-x.k.length/10;
+  else if(tipo==='tramo'&&toks.length){const h=toks.filter(t=>x.parts.some(p=>p===t||p.endsWith(t)));s=h.length*25}
+  else if(toks.some(t=>x.k===t||x.k.endsWith(t)))s=30;return[s,x]}).filter(a=>a[0]>0).sort((a,b)=>b[0]-a[0]).slice(0,8).map(a=>a[1])}
+let resL=[];
+$('q').oninput=()=>{resL=buscar($('q').value);$('res').innerHTML=resL.map((x,i)=>`<li><button data-i="${i}"><span><b>${esc(x.n)}</b> <span class="meta">${x.c?'C-'+esc(x.c):''}${x.nuevo?' · nuevo':''}</span></span>${tag(x.e)}</button></li>`).join('')};
+$('q').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();if(resL[0])elegir(resL[0])}};
+$('res').onclick=e=>{const b=e.target.closest('button');if(b)elegir(resL[+b.dataset.i])};
+$('tipo').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(Object.keys(edits).length&&$('tipo').dataset.c!=='1'){$('tipo').dataset.c='1';toast('Tienes cambios sin guardar. Toca otra vez para descartarlos.');return}$('tipo').dataset.c='';tipo=b.dataset.v;setSeg($('tipo'),tipo);cerrar();$('q').value='';$('res').innerHTML=''};
+function setSeg(el,v){for(const b of el.children)b.setAttribute('aria-pressed',b.dataset.v===v)}
+function cerrar(){cur=null;edits={};hist=[];$('sel').hidden=true;$('ficha').innerHTML='';$('bar').hidden=true;$('warn').textContent=''}
+// --- ficha ---
+function elegir(x){cerrar();cur=x;$('res').innerHTML='';$('q').value=x.n;$('sel').hidden=false;$('sn').textContent=x.n;
+ $('sm').innerHTML=`${tag(x.e)}${x.c?' Cuadrante '+esc(x.c):''}${x.nuevo?' · aún no está en el Excel (va en la cola)':''}`;
+ pintarFicha();$('bar').hidden=false;estadoBar()}
+function enCola(){if(!cur)return{};const m={};for(const r of rows)if(!r.aplicado&&r.tipo==='cambios'&&r.objeto===tipo&&norm(r.nombre)===cur.k)for(const c of r.cambios||[]){m[c.h+'|'+c.c]={v:c.v,autor:r.autor,creado:r.creado}}return m}
+function valExcel(i){const x=FL[tipo][i],k=fkey(x);let v=cur.v[i];for(const r of rows){if(r.aplicado&&r.tipo==='cambios'&&r.objeto===tipo&&norm(r.nombre)===cur.k&&(r.escritos||[]).includes(k)){const c=(r.cambios||[]).find(c=>fkey(c)===k);if(c){v=c.v;break}}}return v===undefined?null:v}
+function pintarFicha(){
+ const S=SCH[tipo],F=FL[tipo],q=enCola();let i=0;
+ const pend=Object.keys(q).length;$('pq').textContent=pend?pend+' campo(s) de este '+tipo+' ya están en la cola sin pasar al Excel (se marcan abajo).':'';
+ $('ficha').innerHTML=S.map((s,si)=>{let nc=0;const blks=s[1].map(b=>`<div class="blk"><h3>${esc(b[0])}</h3>${b[1].map(()=>{const x=F[i],idx=i++;const ev=valExcel(idx);if(ev!==null&&ev!=='')nc++;return campo(x,idx,ev,q[fkey(x)])}).join('')}</div>`).join('');
+  return`<details class="sec" ${si===0?'open':''}><summary>${esc(s[0])}<span class="cnt" data-s="${si}">${nc} con dato</span></summary>${blks}</details>`}).join('');
+}
+function campo(x,i,ev,q){const v=i in edits?edits[i]:ev,id='f'+i,ex=ev!==null&&ev!==''?'Excel: '+esc(ev):'vacío en Excel';
+ const qq=q?`<div class="q">En cola: ${esc(q.v)} (${esc(quien(q.autor))}, ${esc(hora(q.creado))})</div>`:'';
+ let inp;
+ if(x.t==='st')inp=`<div class="seg st" data-i="${i}">${x.o.map(o=>`<button type="button" data-v="${esc(o)}" aria-pressed="${v===o}">${esc(o==='SIN APROBAR'?'Sin aprobar':o==='NO APLICA'?'No aplica':o[0]+o.slice(1).toLowerCase())}</button>`).join('')}</div>`;
+ else if(x.t==='sel'){const o=[...x.o];if(v!==null&&v!==''&&!o.includes(String(v)))o.unshift(String(v));inp=`<select id="${id}" data-i="${i}"><option value=""></option>${o.map(z=>`<option ${String(v)===z?'selected':''}>${esc(z)}</option>`).join('')}</select>`}
+ else inp=`<input id="${id}" data-i="${i}" ${x.t==='date'?'type="date"':x.t==='month'?'type="month"':x.t==='num'?'inputmode="decimal"':''} value="${esc(v??'')}">`;
+ return`<div class="fl${i in edits?' chg':''}" id="w${i}"><label for="${id}">${esc(x.l)}<span class="ex">${ex}</span></label>${inp}${qq}</div>`}
+function setEdit(i,v){const F=FL[tipo],x=F[i];const ev=valExcel(i);hist.push([i,i in edits?edits[i]:undefined]);
+ if(v===''||v===null){if(ev===null||ev==='')delete edits[i];else edits[i]=''}else if(String(v)===String(ev??''))delete edits[i];else edits[i]=v;
+ $('w'+i).classList.toggle('chg',i in edits);
+ if(x.t==='st'&&v==='APROBADO'&&x.d){const j=F.findIndex(y=>y.h===x.h&&y.c===x.d);if(j>=0&&!(j in edits)&&(valExcel(j)===null||valExcel(j)==='')){edits[j]=today();hist.push([j,undefined]);const el=$('f'+j);if(el)el.value=today();$('w'+j).classList.add('chg')}}
+ estadoBar()}
+$('ficha').addEventListener('click',e=>{const b=e.target.closest('.seg.st button');if(!b)return;const g=b.parentElement,i=+g.dataset.i;const v=b.getAttribute('aria-pressed')==='true'?'':b.dataset.v;setSeg(g,v);setEdit(i,v)});
+$('ficha').addEventListener('change',e=>{const el=e.target;if(el.dataset.i===undefined)return;let v=el.value.trim();if(el.inputMode==='decimal')v=v.replace(',','.');setEdit(+el.dataset.i,v)});
+$('undo').onclick=()=>{const h=hist.pop();if(!h)return;const[i,old]=h;if(old===undefined)delete edits[i];else edits[i]=old;pintarFicha();estadoBar()};
+function conflictos(){const q=enCola(),F=FL[tipo];return Object.keys(edits).map(Number).filter(i=>{const c=q[fkey(F[i])];return c&&String(c.v)!==String(edits[i])}).map(i=>F[i].blk+' · '+F[i].l)}
+function estadoBar(){const n=Object.keys(edits).length;$('save').disabled=!(n&&db);$('save').textContent=n?'Guardar '+n+' cambio'+(n>1?'s':''):'Sin cambios';
+ const w=[];if(!db)w.push('Sin conexión a la base de datos: no se puede guardar.');const c=conflictos();if(c.length)w.push('Otra persona ya puso en la cola un valor distinto para: '+c.join(', ')+'. Se aplicará el primero que llegó; el tuyo quedará como conflicto para revisar.');
+ const ap=Object.keys(edits).map(Number).filter(i=>FL[tipo][i].t==='st'&&valExcel(i)==='APROBADO');if(ap.length)w.push('Algunos estados ya están APROBADO en el Excel y no se sobrescriben.');
+ $('warn').textContent=w.join(' ');$('save').dataset.c=''}
+$('save').onclick=async()=>{if(!db||!cur)return;const F=FL[tipo];const ks=Object.keys(edits).map(Number);if(!ks.length)return;
+ const r={tipo:'cambios',objeto:tipo,nombre:cur.n,cambios:ks.map(i=>({h:F[i].h,c:F[i].c,t:F[i].t,l:F[i].blk+' · '+F[i].l,v:edits[i],antes:valExcel(i)})),creado:Date.now()};
+ $('save').disabled=true;
+ try{await guardar(r);toast('Guardado en la cola: '+cur.n+' ('+ks.length+')');edits={};hist=[];pintarFicha();estadoBar()}catch(err){toast('No se pudo guardar: '+(err.message||err));$('save').disabled=false}};
+// --- nuevo ---
+$('ntipo').onclick=e=>{const b=e.target.closest('button');if(!b)return;setSeg($('ntipo'),b.dataset.v);$('fb').hidden=b.dataset.v!=='buzon';$('ft').hidden=b.dataset.v!=='tramo'};
+$('fb').onsubmit=async e=>{e.preventDefault();if(!db)return toast('Sin conexión a la base');const d=$('bd').value.trim().toUpperCase(),n=$('bn').value.trim().toUpperCase(),nombre=d+'-'+n;
+ if(buzones.some(b=>b.k===norm(nombre))){$('bw').textContent=nombre+' ya existe en el Excel o en la cola.';return}
+ try{await guardar({tipo:'nuevo_buzon',objeto:'buzon',nombre,denominacion:d,numero:n,cuadrante:$('bc').value,estadoRed:$('be').value,cotaTapa:$('bt').value.replace(',','.'),cotaFondo:$('bf').value.replace(',','.'),obs:$('bo').value.trim(),creado:Date.now()});$('fb').reset();$('bw').textContent='';toast('Buzón '+nombre+' en cola. Ya puedes llenar su ficha en Registrar.')}catch(err){toast('No se pudo guardar')}};
+$('ft').onsubmit=async e=>{e.preventDefault();if(!db)return toast('Sin conexión a la base');const fx=v=>{const b=buzones.find(b=>b.k===norm(v));return b?b.n:v.trim().toUpperCase()};const i=fx($('ti').value),f=fx($('tf').value),nombre=i+' al '+f;
+ if(tramos.some(t=>t.k===norm(nombre))){$('tw').textContent=nombre+' ya existe.';return}
+ const miss=[i,f].filter(v=>!buzones.some(b=>b.k===norm(v)));
+ if(miss.length){$('tw').textContent='Primero agrega como buzón nuevo: '+miss.join(' y ')+'.';return}
+ try{await guardar({tipo:'nuevo_tramo',objeto:'tramo',nombre,ini:i,fin:f,estadoRed:$('te').value,lh:$('tl').value.replace(',','.'),obs:$('to').value.trim(),creado:Date.now()});$('ft').reset();$('tw').textContent='';toast('Tramo '+nombre+' en cola. Ya puedes llenar su ficha en Registrar.')}catch(err){toast('No se pudo guardar')}};
+// --- pestañas y cola ---
+document.querySelector('nav').onclick=e=>{const b=e.target.closest('button');if(!b)return;for(const x of document.querySelectorAll('nav button'))x.setAttribute('aria-selected',x===b);for(const s of ['reg','nuevo','cola'])$(s).hidden=s!==b.dataset.tab};
+function linea(r,del){let t;
+ if(r.tipo==='cambios')t='<ul class="cl">'+(r.cambios||[]).map(c=>`<li>${esc(c.l)}: <b>${esc(c.v===''?'(borrar)':c.v)}</b></li>`).join('')+'</ul>';
+ else if(r.tipo==='nuevo_buzon')t=`<div class="meta">Buzón nuevo · C-${esc(r.cuadrante)} · ${esc(r.estadoRed)}</div>`;
+ else if(r.tipo==='nuevo_tramo')t=`<div class="meta">Tramo nuevo · ${esc(r.estadoRed)}${r.lh?' · LH '+esc(r.lh):''}</div>`;
+ else t=`<div class="meta">${esc(r.partidaNombre||'')} → ${esc(r.estado||'')}</div>`;
+ const puede=del&&r.autor===me;
+ return`<div class="it"><div><b>${esc(r.nombre)}</b>${t}<div class="meta"><span class="who">${esc(quien(r.autor))}</span> · ${esc(hora(r.creado))}${r.resultado?' · <span class="'+(r.conflicto||String(r.resultado).startsWith('Error')?'bad':'ok')+'">'+esc(r.resultado)+'</span>':''}</div></div>${puede?`<button class="ghost" data-del="${esc(r.id)}">Quitar</button>`:''}</div>`}
+function pintarCola(){const p=rows.filter(r=>!r.aplicado),h=rows.filter(r=>r.aplicado);
+ $('pend').innerHTML=p.length?p.map(r=>linea(r,1)).join(''):'<div class="empty">No hay registros pendientes de pasar al Excel.</div>';
+ $('hecho').innerHTML=h.length?h.slice(0,100).map(r=>linea(r,0)).join(''):'<div class="empty">Nada aplicado todavía.</div>';
+ $('nq').hidden=!p.length;$('nq').textContent=p.length;$('sub').textContent=p.length?p.length+' registro(s) en cola para el Excel':'Llena la ficha del tramo o buzón y queda en cola para el Excel'}
+$('pend').onclick=async e=>{const b=e.target.closest('[data-del]');if(!b)return;if(b.dataset.c!=='1'){b.dataset.c='1';b.textContent='¿Seguro?';return}try{await rpc('campo_quitar',{p_codigo:codigo,p_id:b.dataset.del,p_autor:me});refrescar()}catch(err){toast('No se pudo quitar')}};
+async function guardar(d){const id=await rpc('campo_guardar',{p_codigo:codigo,p_data:d,p_autor:me});refrescar();return id}
+let firma='';
+async function refrescar(){
+ try{const a=await rpc('campo_registros',{p_codigo:codigo});
+  const nr=(a||[]).map(x=>({...x.data,id:x.id,autor:x.autor,creado:Date.parse(x.creado),aplicado:x.aplicado,conflicto:x.conflicto,resultado:x.resultado,escritos:x.escritos||[]}));
+  const f=JSON.stringify(nr.map(r=>[r.id,r.aplicado,r.resultado]));
+  $('dbst').textContent='Conectado como '+me+' · '+nr.length+' registros · se actualiza cada 20 s';
+  if(f===firma)return;firma=f;rows=nr;nuevosLocales();pintarCola();
+  if(cur){const ae=document.activeElement;if(!ae||!$('ficha').contains(ae)||ae.tagName==='BUTTON'){const y=scrollY;const open=[...document.querySelectorAll('details.sec')].map(d=>d.open);pintarFicha();document.querySelectorAll('details.sec').forEach((d,i)=>{if(open[i]!==undefined)d.open=open[i]});scrollTo(0,y)}estadoBar()}
+ }catch(e){$('dbst').textContent='Sin conexión: '+e.message+'. Reintento en 20 s.'}
+}
+async function entrar(){
+ const c=$('lc').value.trim().toUpperCase(),n=$('ln').value.trim();if(!c||!n){$('lw').textContent='Escribe el código y tu nombre.';return}
+ $('lw').textContent='Verificando…';
+ try{const ok=await rpc('campo_entrar',{p_codigo:c});if(!ok){$('lw').textContent='Código incorrecto.';return}}catch(e){$('lw').textContent='Sin conexión: '+e.message;return}
+ codigo=c;me=n;LS.set('cc_codigo',c);LS.set('cc_nombre',n);iniciar()
+}
+function iniciar(){$('login').hidden=true;document.querySelector('nav').hidden=false;$('reg').hidden=false;db=true;cargarCatalogo();refrescar();setInterval(refrescar,20000)}
+$('lgo').onclick=entrar;$('ln').onkeydown=e=>{if(e.key==='Enter')entrar()};
+$('salir').onclick=()=>{LS.set('cc_codigo','');location.reload()};
+if(codigo&&me){$('lc').value=codigo;$('ln').value=me;rpc('campo_entrar',{p_codigo:codigo}).then(ok=>ok?iniciar():($('lw').textContent='El código cambió. Escribe el nuevo.')).catch(()=>iniciar())}
+
+}
+</script></body></html>
