@@ -194,7 +194,7 @@ function campo(x,i,ev,q){const v=i in edits?edits[i]:ev,id='f'+i,ex=ev!==null&&e
  const qq=q?`<div class="q">En cola: ${esc(q.v)} (${esc(quien(q.autor))}, ${esc(hora(q.creado))})</div>`:'';
  let inp;
  if(x.t==='st')inp=`<div class="seg st" data-i="${i}">${x.o.map(o=>`<button type="button" data-v="${esc(o)}" aria-pressed="${v===o}">${esc(o==='SIN APROBAR'?'Sin aprobar':o==='NO APLICA'?'No aplica':o[0]+o.slice(1).toLowerCase())}</button>`).join('')}</div>`;
- else if(x.t==='sel'){const o=[...x.o];if(v!==null&&v!==''&&!o.includes(String(v)))o.unshift(String(v));inp=`<select id="${id}" data-i="${i}"><option value=""></option>${o.map(z=>`<option ${String(v)===z?'selected':''}>${esc(z)}</option>`).join('')}</select>`}
+ else if(x.t==='sel'||x.c==='CUADRANTE'){const o=x.c==='CUADRANTE'?[...new Set((CAT.cuad||[]).map(c=>String(c[0])))]:[...x.o];if(v!==null&&v!==''&&!o.includes(String(v)))o.unshift(String(v));inp=`<select id="${id}" data-i="${i}"><option value=""></option>${o.map(z=>`<option ${String(v)===z?'selected':''}>${esc(z)}</option>`).join('')}</select>`}
  else inp=`<input id="${id}" data-i="${i}" ${x.t==='date'?'type="date"':x.t==='month'?'type="month"':x.t==='num'?'inputmode="decimal"':''} value="${esc(v??'')}">`;
  return`<div class="fl${i in edits?' chg':''}" id="w${i}"><label for="${id}">${esc(x.l)}<span class="ex">${ex}</span></label>${inp}${qq}</div>`}
 function setEdit(i,v){const F=FL[tipo],x=F[i];const ev=valExcel(i);hist.push([i,i in edits?edits[i]:undefined]);
@@ -209,6 +209,7 @@ function conflictos(){const q=enCola(),F=FL[tipo];return Object.keys(edits).map(
 function estadoBar(){const n=Object.keys(edits).length;$('save').disabled=!(n&&db);$('save').textContent=n?'Guardar '+n+' cambio'+(n>1?'s':''):'Sin cambios';
  const w=[];if(!db)w.push('Sin conexión a la base de datos: no se puede guardar.');const c=conflictos();if(c.length)w.push('Otra persona ya puso en la cola un valor distinto para: '+c.join(', ')+'. Se aplicará el primero que llegó; el tuyo quedará como conflicto para revisar.');
  const ap=Object.keys(edits).map(Number).filter(i=>FL[tipo][i].t==='st'&&valExcel(i)==='APROBADO');if(ap.length)w.push('Algunos estados ya están APROBADO en el Excel y no se sobrescriben.');
+ const F2=FL[tipo],cot=Object.keys(edits).map(Number).filter(i=>/^COTA/.test(F2[i].c)&&edits[i]!==''&&(+edits[i]<3800||+edits[i]>4800));if(cot.length)w.push('Revisa las cotas: en Cerro de Pasco suelen estar entre 4,300 y 4,450.');
  $('warn').textContent=w.join(' ');$('save').dataset.c=''}
 $('save').onclick=async()=>{if(!db||!cur)return;const F=FL[tipo];const ks=Object.keys(edits).map(Number);if(!ks.length)return;
  const r={tipo:'cambios',objeto:tipo,nombre:cur.n,cambios:ks.map(i=>({h:F[i].h,c:F[i].c,t:F[i].t,d:F[i].d||'',l:F[i].blk+' · '+F[i].l,v:edits[i],antes:valExcel(i)})),creado:Date.now()};
@@ -218,6 +219,7 @@ $('save').onclick=async()=>{if(!db||!cur)return;const F=FL[tipo];const ks=Object
 $('ntipo').onclick=e=>{const b=e.target.closest('button');if(!b)return;setSeg($('ntipo'),b.dataset.v);$('fb').hidden=b.dataset.v!=='buzon';$('ft').hidden=b.dataset.v!=='tramo'};
 $('fb').onsubmit=async e=>{e.preventDefault();if(!db)return toast('Sin conexión a la base');const d=$('bd').value.trim().toUpperCase(),n=$('bn').value.trim().toUpperCase(),nombre=d+'-'+n;
  if(buzones.some(b=>b.k===norm(nombre))){$('bw').textContent=nombre+' ya existe en el Excel o en la cola.';return}
+ const ct=+$('bt').value.replace(',','.'),cf=+$('bf').value.replace(',','.');if(((ct&&(ct<3800||ct>4800))||(cf&&(cf<3800||cf>4800))||(ct&&cf&&(ct-cf>8||ct<cf)))&&$('bw').dataset.ok!==nombre){$('bw').textContent='Las cotas se ven raras (altura '+(ct&&cf?(ct-cf).toFixed(2)+' m':'?')+'). Revísalas o pulsa Guardar otra vez para seguir.';$('bw').dataset.ok=nombre;return}
  try{await guardar({tipo:'nuevo_buzon',objeto:'buzon',nombre,denominacion:d,numero:n,cuadrante:$('bc').value,estadoRed:$('be').value,cotaTapa:$('bt').value.replace(',','.'),cotaFondo:$('bf').value.replace(',','.'),obs:$('bo').value.trim(),creado:Date.now()});$('fb').reset();$('bw').textContent='';toast('Buzón '+nombre+' en cola. Marca sus partidas aprobadas con su fecha.');abrirNuevo('buzon',nombre)}catch(err){toast('No se pudo guardar')}};
 $('ft').onsubmit=async e=>{e.preventDefault();if(!db)return toast('Sin conexión a la base');const fx=v=>{const b=buzones.find(b=>b.k===norm(v));return b?b.n:v.trim().toUpperCase()};const i=fx($('ti').value),f=fx($('tf').value),nombre=i+' al '+f;
  if(tramos.some(t=>t.k===norm(nombre))){$('tw').textContent=nombre+' ya existe.';return}
