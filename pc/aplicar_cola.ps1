@@ -14,7 +14,7 @@ $ErrorActionPreference = 'Stop'
 if (-not $Salida) { $Salida = Join-Path (Split-Path -Parent $Excel) 'APP_CAMPO' }
 $salida = $Salida
 New-Item -ItemType Directory -Force -Path $salida | Out-Null
-$stamp = Get-Date -Format 'yyyyMMdd_HHmm'
+$stamp = Get-Date -Format 'yyyyMMdd_HHmmss'
 
 function Norm([object]$s) {
   if ($null -eq $s) { return '' }
@@ -28,17 +28,15 @@ function Norm([object]$s) {
 $B = 'DATA BUZONES'
 $CLAVE = @{ 'TOPOGRAFIA'='NOMBRE TRAMO'; 'MECANICA DE SUELOS'='NOMBRE TRAMO'; 'ALCANTARILLADO'='NOMBRE TRAMO'; 'DATA BUZONES'='BZ' }
 
-# --- abrir Excel (usa el libro si ya está abierto) ---
-$nombreLibro = Split-Path -Leaf $Excel
-$xl = $null; $wb = $null; $propio = $false
-try { $xl = [Runtime.InteropServices.Marshal]::GetActiveObject('Excel.Application') } catch {}
-if ($xl) { foreach ($w in $xl.Workbooks) { if ($w.Name -eq $nombreLibro) { $wb = $w } } }
-if (-not $wb) {
-  if (-not $xl) { $xl = New-Object -ComObject Excel.Application; $xl.Visible = $false; $propio = $true }
-  $wb = $xl.Workbooks.Open($Excel)
-}
+# --- abrir Excel ---
+. (Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) 'excel_com.ps1')
+$ex = AbrirLibro $Excel; $xl = $ex.xl; $wb = $ex.wb; $propio = $ex.propio
 # no escribir si el usuario tiene cambios sin guardar o Excel está ocupado (se reintenta en la siguiente corrida)
-if ($Aplicar -and ((-not $xl.Ready) -or (-not $wb.Saved))) { Write-Host 'OCUPADO: Excel tiene cambios sin guardar o una celda en edición'; exit 3 }
+if ($Aplicar -and ((-not (Prop $xl 'Ready')) -or ((-not $propio) -and (-not (Prop $wb 'Saved'))) -or (Prop $wb 'ReadOnly'))) {
+  Write-Host 'OCUPADO: Excel tiene cambios sin guardar, una celda en edición o está en solo lectura'
+  CerrarLibro $ex
+  exit 3
+}
 $calc = $xl.Calculation
 
 $cache = @{}
@@ -121,7 +119,7 @@ if ($Catalogo) {
   $obj = [ordered]@{ fecha = (Get-Date -Format 'dd/MM/yyyy HH:mm'); schema = $sch; t = $tr.ToArray(); b = $bz.ToArray(); cuad = $cu.ToArray() }
   $json = ConvertTo-Json -InputObject $obj -Depth 12 -Compress
   [IO.File]::WriteAllText($Catalogo, $json, (New-Object Text.UTF8Encoding $false))
-  if ($propio) { $wb.Close($false); $xl.Quit() }
+  CerrarLibro $ex
   Write-Host "Catalogo: $($tr.Count) tramos, $($bz.Count) buzones"
   exit 0
 }
@@ -244,7 +242,7 @@ try {
   }
 } finally {
   if ($Aplicar) { $xl.Calculation = $calc; $xl.Calculate(); $wb.Save() }
-  if ($propio) { $wb.Close($false); $xl.Quit() }
+  CerrarLibro $ex
 }
 
 $modo = if ($Aplicar) { 'APLICADO' } else { 'SIMULACION' }
