@@ -1,7 +1,8 @@
 <!DOCTYPE html>
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Aplicativo Alcantarillado</title>
-<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icono-192.png"><meta name="theme-color" content="#00463c">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#fff,#0c1714);--ink:light-dark(#0d1f1b,#e8f1ee);--mute:light-dark(#5b6b67,#93a6a1);--line:light-dark(#dbe4e1,#24352f);--card:light-dark(#f4f8f6,#13221e);--g:#00463c;--lime:#e6f5c8;--coral:#ff6f59;--ok:#1f9d55;--py:#2e9e44;--re:#2f6fd6;--ad:#e0559b}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
@@ -82,11 +83,15 @@ details.sec>summary .cnt{font:600 12px Inter,sans-serif;background:var(--lime);c
 .bar .go{margin:0}.bar .ghost{flex:none}
 .cl{font-size:13px;margin:2px 0 0;padding-left:16px;color:var(--ink)}
 .ok{color:var(--ok)}.bad{color:var(--coral)}
+#red{background:#f0a020;color:#2b1c00;font-weight:600;font-size:14px;padding:9px 16px;text-align:center}
+#red[hidden]{display:none}
+.loc{color:light-dark(#8a4a00,#ffc46b);font-weight:600}
 .who{font-weight:600;color:light-dark(#00463c,#bfe6a0)}
 </style>
 </head><body>
 <header><h1>Aplicativo Alcantarillado</h1><div class="sub" id="sub">Llena la ficha del tramo o buzón y queda en cola para el Excel</div>
 <nav role="tablist" hidden><button role="tab" data-tab="reg" aria-selected="true">Registrar</button><button role="tab" data-tab="nuevo" aria-selected="false">Nuevo</button><button role="tab" data-tab="cola" aria-selected="false">Cola<span class="n" id="nq" hidden>0</span></button></nav></header>
+<div id="red" role="status" hidden></div>
 <main>
 <section id="login"><div class="sel"><h2>Ingresar</h2><div class="meta">Pide el código de acceso al responsable de control.</div>
  <label for="lc">Código de acceso</label><input id="lc" autocomplete="off" autocapitalize="characters" placeholder="PASCO-0000">
@@ -125,6 +130,7 @@ details.sec>summary .cnt{font:600 12px Inter,sans-serif;background:var(--lime);c
 </section>
 <section id="cola" hidden>
  <div class="st" id="dbst">Conectando…</div>
+ <div class="st ok" id="listo" hidden>✓ Este celular ya puede abrir el aplicativo sin internet.</div>
  <div id="pend"></div>
  <details id="dh"><summary id="sh">▸ Ya aplicados al Excel</summary><div id="hecho"></div></details>
  <button class="ghost" id="salir" style="margin-top:20px">Cambiar de usuario</button>
@@ -141,26 +147,46 @@ const toast=m=>{const t=$('toast');t.textContent=m;t.classList.add('on');clearTi
 const tag=e=>`<span class="tag ${['PROYECTADA','REHABILITADA','ADICIONAL'].includes(e)?e:'otro'}">${esc(e||'—')}</span>`;
 const hora=ms=>{const f=new Date(ms);return f.toLocaleDateString('es-PE',{day:'2-digit',month:'short'})+' '+f.toLocaleTimeString('es-PE',{hour:'2-digit',minute:'2-digit'})};
 const CFG={url:'https://fpslvntrmgbllbpkulfz.supabase.co',key:'sb_publishable_KdsaVx_3kpfaYLtwSvOJKA_BG71fOLT'};
-async function rpc(fn,args){const r=await fetch(CFG.url+'/rest/v1/rpc/'+fn,{method:'POST',headers:{apikey:CFG.key,...(CFG.key.startsWith('sb_')?{}:{Authorization:'Bearer '+CFG.key}),'Content-Type':'application/json'},body:JSON.stringify(args)});const t=await r.text();if(!r.ok){let m=t;try{m=JSON.parse(t).message||t}catch(e){}throw new Error(m)}return t?JSON.parse(t):null}
+async function rpc(fn,args,ms=15000){
+ const ac=new AbortController(),h=setTimeout(()=>ac.abort(),ms);let r,t;
+ try{r=await fetch(CFG.url+'/rest/v1/rpc/'+fn,{method:'POST',signal:ac.signal,headers:{apikey:CFG.key,...(CFG.key.startsWith('sb_')?{}:{Authorization:'Bearer '+CFG.key}),'Content-Type':'application/json'},body:JSON.stringify(args)});t=await r.text()}
+ catch(e){throw new Error('no hay señal')}finally{clearTimeout(h)}
+ if(!r.ok){let m=t;try{m=JSON.parse(t).message||t}catch(e){}const er=new Error(m);er.rechazo=r.status>=400&&r.status<500&&r.status!==408&&r.status!==429;er.codigo=/codigo invalido/i.test(m);throw er}
+ return t?JSON.parse(t):null}
+// --- memoria del celular (IndexedDB): "kv" = catálogo y última cola vista; "salida" = registros por enviar ---
+const MEM=(()=>{let p;
+ const abrir=()=>p||(p=new Promise((ok,no)=>{const r=indexedDB.open('alcantarillado',1);r.onupgradeneeded=()=>{r.result.createObjectStore('kv');r.result.createObjectStore('salida',{keyPath:'uid'})};r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)}).catch(e=>{p=null;throw e}));
+ const op=async(st,modo,f)=>{const d=await abrir();return new Promise((ok,no)=>{const t=d.transaction(st,modo),q=f(t.objectStore(st));t.oncomplete=()=>ok(q.result);t.onerror=t.onabort=()=>no(t.error||new Error('memoria del celular llena'))})};
+ return{get:k=>op('kv','readonly',s=>s.get(k)).catch(()=>null),set:(k,v)=>op('kv','readwrite',s=>s.put(v,k)).catch(()=>null),limpiar:()=>op('kv','readwrite',s=>s.clear()).catch(()=>null),
+  salida:()=>op('salida','readonly',s=>s.getAll()),poner:x=>op('salida','readwrite',s=>s.put(x)),sacar:u=>op('salida','readwrite',s=>s.delete(u))}})();
 const LS={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
 let codigo=LS.get('cc_codigo')||'',me=LS.get('cc_nombre')||'';
 let CAT=null,SCH={},FL={},tramos=[],buzones=[],tipo='tramo',cur=null,edits={},hist=[],rows=[],db=null;
+let servidor=[],salida=[],recientes=[],enLinea=null,catNuevo=false,catCargando=false;
 const fkey=x=>x.h+'|'+x.c;
 function flat(S){const o=[];S.forEach((s,si)=>s[1].forEach((b,bi)=>b[1].forEach(x=>o.push({...x,sec:s[0],blk:b[0]}))));return o}
+const SIN='Guardado en el celular, se enviará al volver la señal: ';
 const quien=a=>a&&a===me?'tú':(a||'Alguien');
 // --- catálogo ---
 async function cargarCatalogo(){
- $('load').textContent='Cargando catálogo…';
- try{CAT=await rpc('campo_catalogo',{p_codigo:codigo})}catch(e){$('load').textContent='No se pudo cargar el catálogo: '+e.message;return}
- if(!CAT){$('load').textContent='El catálogo aún no se ha subido desde la PC.';return}
+ if(catCargando)return;catCargando=true;
+ if(!CAT)$('load').textContent='Cargando catálogo…';
+ try{const c=await rpc('campo_catalogo',{p_codigo:codigo},90000);if(!c){if(!CAT)$('load').textContent='El catálogo aún no se ha subido desde la PC.';return}
+  catNuevo=true;usarCatalogo(c);await MEM.set('catalogo',c);revisarListo()}
+ catch(e){if(CAT)textoCatalogo();else $('load').textContent='No se pudo cargar el catálogo: '+e.message+'. Conéctate a internet una vez para guardarlo en este celular.'}
+ finally{catCargando=false}
+}
+function textoCatalogo(){$('load').textContent=(catNuevo?'Catálogo del Excel al ':'Catálogo guardado en el celular, del Excel al ')+CAT.fecha+' · '+CAT.t.length+' tramos · '+CAT.b.length+' buzones'}
+function usarCatalogo(c){CAT=c;
  SCH=CAT.schema;FL={tramo:flat(SCH.tramo),buzon:flat(SCH.buzon)};
  tramos=CAT.t.map(r=>({n:r[0],c:r[1],e:r[2],v:r[3],k:norm(r[0]),parts:String(r[0]).split(/\s+al\s+/i).map(norm)}));
  buzones=CAT.b.map(r=>({n:r[0],c:r[1],e:r[2],v:r[3],k:norm(r[0])}));
- $('load').textContent='Catálogo del Excel al '+esc(CAT.fecha)+' · '+tramos.length+' tramos · '+buzones.length+' buzones';
- $('bc').innerHTML='<option value="">—</option>'+[...new Set((CAT.cuad||[]).map(c=>String(c[0])))].map(c=>`<option>${esc(c)}</option>`).join('');
+ textoCatalogo();const bc=$('bc').value;
+ $('bc').innerHTML='<option value="">—</option>'+[...new Set((CAT.cuad||[]).map(c=>String(c[0])))].map(c=>`<option>${esc(c)}</option>`).join('');$('bc').value=bc;
  nuevosLocales();if(cur){const k=cur.k;const n=(tipo==='tramo'?tramos:buzones).find(x=>x.k===k);if(n&&!Object.keys(edits).length)elegir(n)}
 }
 function nuevosLocales(){if(!CAT)return;
+ const sigue=x=>!x.nuevo||rows.some(r=>norm(r.nombre)===x.k);tramos=tramos.filter(sigue);buzones=buzones.filter(sigue);
  const vv=(t,m)=>FL[t].map(x=>x.c in m&&m[x.c]!==''&&m[x.c]!==undefined?m[x.c]:null);
  for(const r of rows){if(r.tipo==='nuevo_buzon'&&!r.aplicado&&!buzones.some(b=>b.k===norm(r.nombre)))buzones.push({n:r.nombre,c:r.cuadrante,e:r.estadoRed,v:vv('buzon',{'ESTADO DE BUZON':r.estadoRed,'CUADRANTE':r.cuadrante,'COTA TAPA':r.cotaTapa,'COTA FONDO':r.cotaFondo,'OBSERVACION':r.obs}),k:norm(r.nombre),nuevo:1});
   if(r.tipo==='nuevo_tramo'&&!r.aplicado&&!tramos.some(t=>t.k===norm(r.nombre)))tramos.push({n:r.nombre,c:'',e:r.estadoRed,v:vv('tramo',{'ESTADO TRAMO':r.estadoRed,'LH':r.lh}),k:norm(r.nombre),parts:[norm(r.ini),norm(r.fin)],nuevo:1});}
@@ -197,10 +223,12 @@ function campo(x,i,ev,q){const v=i in edits?edits[i]:ev,id='f'+i,ex=ev!==null&&e
  else if(x.t==='sel'||x.c==='CUADRANTE'){const o=x.c==='CUADRANTE'?[...new Set((CAT.cuad||[]).map(c=>String(c[0])))]:[...x.o];if(v!==null&&v!==''&&!o.includes(String(v)))o.unshift(String(v));inp=`<select id="${id}" data-i="${i}"><option value=""></option>${o.map(z=>`<option ${String(v)===z?'selected':''}>${esc(z)}</option>`).join('')}</select>`}
  else inp=`<input id="${id}" data-i="${i}" ${x.t==='date'?'type="date"':x.t==='month'?'type="month"':x.t==='num'?'inputmode="decimal"':''} value="${esc(v??'')}">`;
  return`<div class="fl${i in edits?' chg':''}" id="w${i}"><label for="${id}">${esc(x.l)}<span class="ex">${ex}</span></label>${inp}${qq}</div>`}
+// Una fecha igual al día del catálogo suele ser TODAY() del Excel: se envía la fecha del registro, porque sin señal puede llegar otro día.
+function diaCatalogo(){const m=/^(\d\d)\/(\d\d)\/(\d{4})/.exec(CAT.fecha||'');return m?m[3]+'-'+m[2]+'-'+m[1]:'-'}
 function setEdit(i,v){const F=FL[tipo],x=F[i];const ev=valExcel(i);hist.push([i,i in edits?edits[i]:undefined]);
  if(v===''||v===null){if(ev===null||ev==='')delete edits[i];else edits[i]=''}else if(String(v)===String(ev??''))delete edits[i];else edits[i]=v;
  $('w'+i).classList.toggle('chg',i in edits);
- if(x.t==='st'&&v==='APROBADO'&&x.d){const j=F.findIndex(y=>y.h===x.h&&y.c===x.d);if(j>=0&&!(j in edits)&&(valExcel(j)===null||valExcel(j)==='')){edits[j]=today();hist.push([j,undefined]);const el=$('f'+j);if(el)el.value=today();$('w'+j).classList.add('chg')}}
+ if(x.t==='st'&&v==='APROBADO'&&x.d){const j=F.findIndex(y=>y.h===x.h&&y.c===x.d);if(j>=0&&!(j in edits)&&(valExcel(j)===null||valExcel(j)===''||valExcel(j)===diaCatalogo())){edits[j]=today();hist.push([j,undefined]);const el=$('f'+j);if(el)el.value=today();$('w'+j).classList.add('chg')}}
  estadoBar()}
 $('ficha').addEventListener('click',e=>{const b=e.target.closest('.seg.st button');if(!b)return;const g=b.parentElement,i=+g.dataset.i;const v=b.getAttribute('aria-pressed')==='true'?'':b.dataset.v;setSeg(g,v);setEdit(i,v)});
 $('ficha').addEventListener('change',e=>{const el=e.target;if(el.dataset.i===undefined)return;let v=el.value.trim();if(el.inputMode==='decimal')v=v.replace(',','.');setEdit(+el.dataset.i,v)});
@@ -214,19 +242,19 @@ function estadoBar(){const n=Object.keys(edits).length;$('save').disabled=!(n&&d
 $('save').onclick=async()=>{if(!db||!cur)return;const F=FL[tipo];const ks=Object.keys(edits).map(Number);if(!ks.length)return;
  const r={tipo:'cambios',objeto:tipo,nombre:cur.n,cambios:ks.map(i=>({h:F[i].h,c:F[i].c,t:F[i].t,d:F[i].d||'',l:F[i].blk+' · '+F[i].l,v:edits[i],antes:valExcel(i)})),creado:Date.now()};
  $('save').disabled=true;
- try{await guardar(r);toast('Guardado en la cola: '+cur.n+' ('+ks.length+')');edits={};hist=[];pintarFicha();estadoBar()}catch(err){toast('No se pudo guardar: '+(err.message||err));$('save').disabled=false}};
+ try{const n=cur.n,en=await guardar(r);toast(en?'Guardado en la cola: '+n+' ('+ks.length+')':SIN+n+' ('+ks.length+')');edits={};hist=[];pintarFicha();estadoBar()}catch(err){toast('No se pudo guardar: '+(err.message||err));$('save').disabled=false}};
 // --- nuevo ---
 $('ntipo').onclick=e=>{const b=e.target.closest('button');if(!b)return;setSeg($('ntipo'),b.dataset.v);$('fb').hidden=b.dataset.v!=='buzon';$('ft').hidden=b.dataset.v!=='tramo'};
 $('fb').onsubmit=async e=>{e.preventDefault();if(!db)return toast('Sin conexión a la base');const d=$('bd').value.trim().toUpperCase(),n=$('bn').value.trim().toUpperCase(),nombre=d+'-'+n;
  if(buzones.some(b=>b.k===norm(nombre))){$('bw').textContent=nombre+' ya existe en el Excel o en la cola.';return}
  const ct=+$('bt').value.replace(',','.'),cf=+$('bf').value.replace(',','.');if(((ct&&(ct<3800||ct>4800))||(cf&&(cf<3800||cf>4800))||(ct&&cf&&(ct-cf>8||ct<cf)))&&$('bw').dataset.ok!==nombre){$('bw').textContent='Las cotas se ven raras (altura '+(ct&&cf?(ct-cf).toFixed(2)+' m':'?')+'). Revísalas o pulsa Guardar otra vez para seguir.';$('bw').dataset.ok=nombre;return}
- try{await guardar({tipo:'nuevo_buzon',objeto:'buzon',nombre,denominacion:d,numero:n,cuadrante:$('bc').value,estadoRed:$('be').value,cotaTapa:$('bt').value.replace(',','.'),cotaFondo:$('bf').value.replace(',','.'),obs:$('bo').value.trim(),creado:Date.now()});$('fb').reset();$('bw').textContent='';toast('Buzón '+nombre+' en cola. Marca sus partidas aprobadas con su fecha.');abrirNuevo('buzon',nombre)}catch(err){toast('No se pudo guardar')}};
+ try{const en=await guardar({tipo:'nuevo_buzon',objeto:'buzon',nombre,denominacion:d,numero:n,cuadrante:$('bc').value,estadoRed:$('be').value,cotaTapa:$('bt').value.replace(',','.'),cotaFondo:$('bf').value.replace(',','.'),obs:$('bo').value.trim(),creado:Date.now()});$('fb').reset();$('bw').textContent='';toast(en?'Buzón '+nombre+' en cola. Marca sus partidas aprobadas con su fecha.':SIN+nombre);abrirNuevo('buzon',nombre)}catch(err){toast('No se pudo guardar: '+(err.message||err))}};
 $('ft').onsubmit=async e=>{e.preventDefault();if(!db)return toast('Sin conexión a la base');const fx=v=>{const b=buzones.find(b=>b.k===norm(v));return b?b.n:v.trim().toUpperCase()};const i=fx($('ti').value),f=fx($('tf').value),nombre=i+' al '+f;
  if(tramos.some(t=>t.k===norm(nombre))){$('tw').textContent=nombre+' ya existe.';return}
  const miss=[i,f].filter(v=>!buzones.some(b=>b.k===norm(v)));
  if(miss.length){$('tw').textContent='Primero agrega como buzón nuevo: '+miss.join(' y ')+'.';return}
- try{await guardar({tipo:'nuevo_tramo',objeto:'tramo',nombre,ini:i,fin:f,estadoRed:$('te').value,lh:$('tl').value.replace(',','.'),obs:$('to').value.trim(),creado:Date.now()});$('ft').reset();$('tw').textContent='';toast('Tramo '+nombre+' en cola. Marca sus partidas aprobadas con su fecha.');abrirNuevo('tramo',nombre)}catch(err){toast('No se pudo guardar')}};
-async function abrirNuevo(t,nombre){await refrescar();document.querySelector('nav button[data-tab=reg]').click();tipo=t;setSeg($('tipo'),t);const x=(t==='tramo'?tramos:buzones).find(z=>z.k===norm(nombre));if(x)elegir(x)}
+ try{const en=await guardar({tipo:'nuevo_tramo',objeto:'tramo',nombre,ini:i,fin:f,estadoRed:$('te').value,lh:$('tl').value.replace(',','.'),obs:$('to').value.trim(),creado:Date.now()});$('ft').reset();$('tw').textContent='';toast(en?'Tramo '+nombre+' en cola. Marca sus partidas aprobadas con su fecha.':SIN+nombre);abrirNuevo('tramo',nombre)}catch(err){toast('No se pudo guardar: '+(err.message||err))}};
+function abrirNuevo(t,nombre){document.querySelector('nav button[data-tab=reg]').click();tipo=t;setSeg($('tipo'),t);const x=(t==='tramo'?tramos:buzones).find(z=>z.k===norm(nombre));if(x)elegir(x)}
 // --- pestañas y cola ---
 document.querySelector('nav').onclick=e=>{const b=e.target.closest('button');if(!b)return;for(const x of document.querySelectorAll('nav button'))x.setAttribute('aria-selected',x===b);for(const s of ['reg','nuevo','cola'])$(s).hidden=s!==b.dataset.tab};
 function linea(r,del){let t;
@@ -235,34 +263,90 @@ function linea(r,del){let t;
  else if(r.tipo==='nuevo_tramo')t=`<div class="meta">Tramo nuevo · ${esc(r.estadoRed)}${r.lh?' · LH '+esc(r.lh):''}</div>`;
  else t=`<div class="meta">${esc(r.partidaNombre||'')} → ${esc(r.estado||'')}</div>`;
  const puede=del&&r.autor===me;
- return`<div class="it"><div><b>${esc(r.nombre)}</b>${t}<div class="meta"><span class="who">${esc(quien(r.autor))}</span> · ${esc(hora(r.creado))}${r.resultado?' · <span class="'+(r.conflicto||String(r.resultado).startsWith('Error')?'bad':'ok')+'">'+esc(r.resultado)+'</span>':''}</div></div>${puede?`<button class="ghost" data-del="${esc(r.id)}">Quitar</button>`:''}</div>`}
+ return`<div class="it"><div><b>${esc(r.nombre)}</b>${t}<div class="meta"><span class="who">${esc(quien(r.autor))}</span> · ${esc(hora(r.creado))}${r.local?' · <span class="loc">Por enviar (solo en este celular)</span>':''}${r.error?' · <span class="bad">No se aceptó: '+esc(r.error)+'</span>':''}${r.resultado?' · <span class="'+(r.conflicto||String(r.resultado).startsWith('Error')?'bad':'ok')+'">'+esc(r.resultado)+'</span>':''}</div></div>${puede?`<button class="ghost" ${r.local?'data-loc="1"':''} data-del="${esc(r.id)}">Quitar</button>`:''}</div>`}
 function pintarCola(){const p=rows.filter(r=>!r.aplicado),h=rows.filter(r=>r.aplicado);
  $('pend').innerHTML=p.length?p.map(r=>linea(r,1)).join(''):'<div class="empty">No hay registros pendientes de pasar al Excel.</div>';
  $('hecho').innerHTML=h.length?h.slice(0,100).map(r=>linea(r,0)).join(''):'<div class="empty">Nada aplicado todavía.</div>';
- $('sh').textContent=($('dh').open?'▾':'▸')+' Ya aplicados al Excel ('+h.length+') · toca para ver';$('nq').hidden=!p.length;$('nq').textContent=p.length;$('sub').textContent=p.length?p.length+' registro(s) en cola para el Excel':'Llena la ficha del tramo o buzón y queda en cola para el Excel'}
+ $('sh').textContent=($('dh').open?'▾':'▸')+' Ya aplicados al Excel ('+h.length+') · toca para ver';$('nq').hidden=!p.length;$('nq').textContent=p.length;$('sub').textContent=p.length?p.length+' registro(s) en cola para el Excel'+(salida.length?' · '+salida.length+' por enviar':''):'Llena la ficha del tramo o buzón y queda en cola para el Excel'}
 $('dh').ontoggle=()=>pintarCola();
-$('pend').onclick=async e=>{const b=e.target.closest('[data-del]');if(!b)return;if(b.dataset.c!=='1'){b.dataset.c='1';b.textContent='¿Seguro?';return}try{await rpc('campo_quitar',{p_codigo:codigo,p_id:b.dataset.del,p_autor:me});refrescar()}catch(err){toast('No se pudo quitar')}};
-async function guardar(d){const id=await rpc('campo_guardar',{p_codigo:codigo,p_data:d,p_autor:me});refrescar();return id}
-let firma='';
-async function refrescar(){
- try{const a=await rpc('campo_registros',{p_codigo:codigo});
-  const nr=(a||[]).map(x=>({...x.data,id:x.id,autor:x.autor,creado:Date.parse(x.creado),aplicado:x.aplicado,conflicto:x.conflicto,resultado:x.resultado,escritos:x.escritos||[]}));
-  const f=JSON.stringify(nr.map(r=>[r.id,r.aplicado,r.resultado]));
-  $('dbst').textContent='Conectado como '+me+' · '+nr.length+' registros · se actualiza cada 20 s';
-  if(f===firma)return;firma=f;rows=nr;nuevosLocales();pintarCola();
-  if(cur){const ae=document.activeElement;if(!ae||!$('ficha').contains(ae)||ae.tagName==='BUTTON'){const y=scrollY;const open=[...document.querySelectorAll('details.sec')].map(d=>d.open);pintarFicha();document.querySelectorAll('details.sec').forEach((d,i)=>{if(open[i]!==undefined)d.open=open[i]});scrollTo(0,y)}estadoBar()}
- }catch(e){$('dbst').textContent='Sin conexión: '+e.message+'. Reintento en 20 s.'}
+$('pend').onclick=async e=>{const b=e.target.closest('[data-del]');if(!b)return;if(b.dataset.c!=='1'){b.dataset.c='1';b.textContent='¿Seguro?';return}try{
+ if(b.dataset.loc){if(enviando){toast('Se está enviando. Espera un momento.');return}await MEM.sacar(b.dataset.del);salida=salida.filter(x=>x.uid!==b.dataset.del);juntar();return}
+ await rpc('campo_quitar',{p_codigo:codigo,p_id:b.dataset.del,p_autor:me});recientes=recientes.filter(x=>x.id!==b.dataset.del);refrescar()}catch(err){toast('No se pudo quitar: '+(err.message||err))}};
+// --- guardar y enviar ---
+// Todo registro se guarda primero en el celular y sale de ahí solo cuando el servidor lo recibió.
+// Devuelve true si ya se envió y false si quedó por enviar.
+async function guardar(d){
+ const uid=Date.now().toString(36)+'-'+[...crypto.getRandomValues(new Uint8Array(12))].map(b=>b.toString(16).padStart(2,'0')).join('');
+ const it={uid,data:{...d,uid},autor:me,intentado:false};
+ try{await MEM.poner(it)}catch(e){await rpc('campo_guardar',{p_codigo:codigo,p_data:it.data,p_autor:me});refrescar();return true}
+ salida.push(it);juntar();
+ await Promise.race([enviar(),new Promise(ok=>setTimeout(ok,5000))]);
+ return !salida.some(x=>x.uid===uid)}
+let enviando=null,otraVez=false;
+function enviar(){if(enviando){otraVez=true;return enviando}
+ enviando=(async()=>{try{do{otraVez=false;await(navigator.locks?navigator.locks.request('alc-enviar',enviarTodo):enviarTodo())}while(otraVez&&enLinea)}catch(e){}finally{enviando=null;juntar()}})();return enviando}
+async function enviarTodo(){
+ salida=await MEM.salida();if(!salida.length||!codigo)return;
+ salida.sort((a,b)=>a.data.creado-b.data.creado);let revisado=false;
+ const listo=async it=>{await MEM.sacar(it.uid);salida=salida.filter(x=>x.uid!==it.uid);juntar()};
+ for(const it of [...salida]){
+  try{
+   // si un envío anterior se cortó, mirar primero si llegó, para no duplicarlo
+   if(it.intentado){if(!revisado){await traer();revisado=true}if(servidor.some(r=>r.uid===it.uid)){await listo(it);continue}}
+   it.intentado=true;await MEM.poner(it);
+   const id=await rpc('campo_guardar',{p_codigo:codigo,p_data:it.data,p_autor:it.autor});enLinea=true;
+   const r={...it.data,id,autor:it.autor,aplicado:false,escritos:[]};recientes.push({...r,t:Date.now()});servidor=[r,...servidor.filter(x=>x.id!==id)];
+   await listo(it)
+  }catch(e){
+   if(e.codigo){it.intentado=false;await MEM.poner(it);pedirCodigo();return}
+   if(!e.rechazo){enLinea=false;return}
+   it.intentado=false;it.error=e.message;await MEM.poner(it)}
+ }
 }
+async function traer(){const a=await rpc('campo_registros',{p_codigo:codigo});
+ servidor=(a||[]).map(x=>({...x.data,id:x.id,autor:x.autor,creado:x.data.creado||Date.parse(x.creado),aplicado:x.aplicado,conflicto:x.conflicto,resultado:x.resultado,escritos:x.escritos||[]}));
+ recientes=recientes.filter(r=>Date.now()-r.t<60000&&!servidor.some(x=>x.id===r.id));servidor=[...recientes,...servidor];
+ enLinea=true;MEM.set('registros',servidor)}
+let firma='';
+function juntar(){
+ const loc=salida.map(it=>({...it.data,id:it.uid,autor:it.autor,aplicado:false,escritos:[],local:true,error:it.error})).sort((a,b)=>b.creado-a.creado),u=new Set(salida.map(x=>x.uid));
+ const nr=[...loc,...servidor.filter(r=>!u.has(r.uid))];
+ $('dbst').textContent=(enLinea?'Conectado como '+me+' · '+nr.length+' registros · se actualiza cada 20 s':enLinea===false?'Sin señal. Se muestra lo último que se descargó. Reintento cada 20 s.':'Conectando…');
+ $('red').hidden=!(codigo&&(enLinea===false||(salida.length&&!enviando)));
+ $('red').textContent=(enLinea===false?'Sin señal. Puedes seguir registrando.':'')+(salida.length?' '+salida.length+' registro(s) por enviar'+(enLinea===false?'; abre el aplicativo cuando haya señal.':'.'):'');
+ const f=JSON.stringify(nr.map(r=>[r.id,r.aplicado,r.resultado,r.error]));if(f===firma)return;firma=f;rows=nr;nuevosLocales();pintarCola();
+ if(cur&&CAT){const ae=document.activeElement;if(!ae||!$('ficha').contains(ae)||ae.tagName==='BUTTON'){const y=scrollY;const open=[...document.querySelectorAll('details.sec')].map(d=>d.open);pintarFicha();document.querySelectorAll('details.sec').forEach((d,i)=>{if(open[i]!==undefined)d.open=open[i]});scrollTo(0,y)}estadoBar()}
+}
+let refrescando=false;
+async function refrescar(){
+ if(!codigo||refrescando)return;refrescando=true;
+ try{await traer();if(!catNuevo)cargarCatalogo();juntar();if(salida.length)enviar()}
+ catch(e){if(e.codigo)pedirCodigo();else{enLinea=false;juntar()}}
+ finally{refrescando=false}
+}
+// El código dejó de valer: se borra el catálogo guardado, pero los registros por enviar se conservan.
+function pedirCodigo(){codigo='';LS.set('cc_codigo','');MEM.limpiar();catNuevo=false;$('lc').value='';$('ln').value=me;$('login').hidden=false;document.querySelector('nav').hidden=true;for(const s of ['reg','nuevo','cola'])$(s).hidden=true;$('red').hidden=true;
+ $('lw').textContent='El código cambió. Escribe el nuevo.'+(salida.length?' Tus '+salida.length+' registro(s) por enviar siguen guardados.':'')}
+async function revisarListo(){try{if('serviceWorker'in navigator){await navigator.serviceWorker.ready;if(await MEM.get('catalogo'))$('listo').hidden=false}}catch(e){}}
 async function entrar(){
  const c=$('lc').value.trim().toUpperCase(),n=$('ln').value.trim();if(!c||!n){$('lw').textContent='Escribe el código y tu nombre.';return}
  $('lw').textContent='Verificando…';
- try{const ok=await rpc('campo_entrar',{p_codigo:c});if(!ok){$('lw').textContent='Código incorrecto.';return}}catch(e){$('lw').textContent='Sin conexión: '+e.message;return}
+ try{const ok=await rpc('campo_entrar',{p_codigo:c});if(!ok){$('lw').textContent='Código incorrecto.';return}}catch(e){$('lw').textContent='Sin conexión: '+e.message+'. Para ingresar la primera vez se necesita internet.';return}
  codigo=c;me=n;LS.set('cc_codigo',c);LS.set('cc_nombre',n);iniciar()
 }
-function iniciar(){$('login').hidden=true;document.querySelector('nav').hidden=false;$('reg').hidden=false;db=true;cargarCatalogo();refrescar();setInterval(refrescar,20000)}
+let iniciado=false;
+async function iniciar(){$('login').hidden=true;document.querySelector('nav').hidden=false;db=true;document.querySelector('nav button[data-tab=reg]').click();
+ if(!iniciado){iniciado=true;
+  // primero lo guardado en el celular, luego lo nuevo del servidor
+  const[c,r,s]=await Promise.all([MEM.get('catalogo'),MEM.get('registros'),MEM.salida().catch(()=>[])]);
+  servidor=r||[];salida=s;if(c)usarCatalogo(c);juntar();
+  setInterval(refrescar,20000);addEventListener('online',refrescar);addEventListener('offline',()=>{enLinea=false;juntar()});document.addEventListener('visibilitychange',()=>{if(!document.hidden)refrescar()});
+  if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{})}
+ revisarListo();cargarCatalogo();refrescar()}
 $('lgo').onclick=entrar;$('ln').onkeydown=e=>{if(e.key==='Enter')entrar()};
-$('salir').onclick=()=>{LS.set('cc_codigo','');location.reload()};
-if(codigo&&me){$('lc').value=codigo;$('ln').value=me;rpc('campo_entrar',{p_codigo:codigo}).then(ok=>ok?iniciar():($('lw').textContent='El código cambió. Escribe el nuevo.')).catch(()=>iniciar())}
+$('salir').onclick=async()=>{const b=$('salir');if(!enLinea&&b.dataset.c!=='1'){b.dataset.c='1';toast('Sin señal no podrás volver a entrar. Toca otra vez para salir.');return}LS.set('cc_codigo','');await MEM.limpiar();location.reload()};
+if(codigo&&me)iniciar();
+if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 
 }
 </script></body></html>
