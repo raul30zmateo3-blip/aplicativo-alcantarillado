@@ -16,7 +16,7 @@ $aqui = Split-Path -Parent $MyInvocation.MyCommand.Path
 if (-not $Esquema) { $Esquema = Join-Path $aqui 'schema_dom.json' }
 if (-not $Salida) { $Salida = Join-Path (Split-Path -Parent $Excel) 'APP_CAMPO' }
 New-Item -ItemType Directory -Force -Path $Salida | Out-Null
-$stamp = Get-Date -Format 'yyyyMMdd_HHmm'
+$stamp = Get-Date -Format 'yyyyMMdd_HHmmss'
 $HOJA = 'DOMICILIARIAS ALCANTARILLADO'; $TABLA = 'Tabla12'
 $INV = [Globalization.CultureInfo]::InvariantCulture
 
@@ -48,16 +48,15 @@ function Igual($a, $b, $t) {
   return $x.ToUpperInvariant() -eq $y.ToUpperInvariant()
 }
 
-# --- abrir Excel (usa el libro si ya está abierto) ---
+# --- abrir Excel: usa el libro si ya está abierto; si no, un Excel aparte y oculto, para no tocar los otros libros abiertos ---
 $nombreLibro = Split-Path -Leaf $Excel
-$xl = $null; $wb = $null; $propio = $false; $abierto = $false; $codigo = 0; $calc = $null
+$xl = $null; $wb = $null; $abierto = $false; $codigo = 0; $calc = $null
 try { $xl = [Runtime.InteropServices.Marshal]::GetActiveObject('Excel.Application') } catch {}
 if ($xl) { foreach ($w in $xl.Workbooks) { if ($w.Name -eq $nombreLibro) { $wb = $w } } }
 try {
   if (-not $wb) {
-    if (-not $xl) { $xl = New-Object -ComObject Excel.Application; $xl.Visible = $false; $xl.DisplayAlerts = $false; $propio = $true }
+    $xl = New-Object -ComObject Excel.Application; $abierto = $true; $xl.Visible = $false; $xl.DisplayAlerts = $false
     $wb = $xl.Workbooks.Open($Excel, 0)  # 0 = no preguntar por los vínculos a otros libros
-    $abierto = $true
   }
   # no escribir si el usuario tiene cambios sin guardar, Excel está ocupado o el libro abrió en solo lectura (se reintenta en la siguiente corrida)
   if ($Aplicar -and ((-not $xl.Ready) -or ((-not $abierto) -and (-not $wb.Saved)) -or $wb.ReadOnly)) {
@@ -134,6 +133,16 @@ try {
     if ($o.v -is [int]) { $o.v = $null }
     return $o
   }
+  # Alarga la tabla una fila sin insertar celdas: insertar corre las fórmulas de GIS DOMICILIARIAS y el lote nuevo no saldría ahí
+  function AgregarFila {
+    $u = $filaEnc + $filas; $cf = $col0 + $nCol - 1
+    $debajo = $ws.Range($ws.Cells.Item($u + 1, $col0), $ws.Cells.Item($u + 1, $cf))
+    foreach ($v in $debajo.Value2) { if (-not (Vacio $v)) { throw "Debajo de la tabla hay datos en la fila $($u + 1): no se puede agregar el lote" } }
+    $script:cambio = $true
+    $lo.Resize($ws.Range($ws.Cells.Item($filaEnc, $col0), $ws.Cells.Item($u + 1, $cf)))
+    # mismo formato que la fila anterior (3 = xlFillFormats)
+    [void]$ws.Range($ws.Cells.Item($u, $col0), $ws.Cells.Item($u, $cf)).AutoFill($ws.Range($ws.Cells.Item($u, $col0), $ws.Cells.Item($u + 1, $cf)), 3)
+  }
   function ValorNumTexto($s) { if ($s -match '^(0|[1-9][0-9]{0,14})$') { return [double]$s }; return $s }
 
   if ($Aplicar) {
@@ -162,7 +171,7 @@ try {
         else {
           # primera fila libre después de la última con datos; si la tabla está llena, se agrega una al final
           if ($ultima -lt $filas) { $ultima++ }
-          else { if ($Aplicar) { [void]$lo.ListRows.Add(); $script:cambio = $true; $filas = $lo.ListRows.Count; $ultima = $filas } else { $ultima++ } }
+          else { if ($Aplicar) { AgregarFila; $filas++ }; $ultima++ }
           $fila = $filaEnc + $ultima
           $nuevo = [ordered]@{ 'FRENTE' = (ValorNumTexto $r.frente); 'SECTOR' = (ValorNumTexto $r.sector); 'CUADRANTE' = (ValorNumTexto $r.cuadrante)
             'LOTE' = $r.nombre; 'MANZANA' = '-'; 'CALLE' = $r.calle; 'C.RED' = $r.cred; 'C.CONEXION' = $r.cconexion; 'INICIO' = $r.ini; 'FIN' = $r.fin; 'TIPO DE CONEXIÓN' = $r.tipoConexion }
@@ -219,6 +228,6 @@ try {
 } finally {
   if ($null -ne $calc) { try { $xl.Calculation = $calc } catch {} }
   if ($abierto -and $wb) { try { $wb.Close($false) } catch {} }
-  if ($propio -and $xl) { try { $xl.Quit() } catch {} }
+  if ($abierto -and $xl) { try { $xl.Quit() } catch {} }
   exit $codigo
 }
