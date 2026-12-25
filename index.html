@@ -89,7 +89,7 @@ details.sec>summary .cnt{font:600 12px Inter,sans-serif;background:var(--lime);c
 .who{font-weight:600;color:light-dark(#00463c,#bfe6a0)}
 </style>
 </head><body>
-<header><h1>Aplicativo Alcantarillado</h1><div class="sub" id="sub">Llena la ficha del tramo o buzón y queda en cola para el Excel</div>
+<header><h1>Aplicativo Alcantarillado</h1><div class="sub" id="sub">Llena la ficha y queda en cola para el Excel</div>
 <nav role="tablist" hidden><button role="tab" data-tab="reg" aria-selected="true">Registrar</button><button role="tab" data-tab="nuevo" aria-selected="false">Nuevo</button><button role="tab" data-tab="cola" aria-selected="false">Cola<span class="n" id="nq" hidden>0</span></button></nav></header>
 <div id="red" role="status" hidden></div>
 <main>
@@ -98,8 +98,8 @@ details.sec>summary .cnt{font:600 12px Inter,sans-serif;background:var(--lime);c
  <label for="ln">Tu nombre</label><input id="ln" autocomplete="name" placeholder="Nombre y apellido">
  <div class="warn" id="lw"></div><button class="go" id="lgo">Entrar</button></div></section>
 <section id="reg" hidden>
- <div class="seg" id="tipo"><button data-v="tramo" aria-pressed="true">Tramo</button><button data-v="buzon" aria-pressed="false">Buzón</button></div>
- <label for="q">Buscar tramo o buzón</label>
+ <div class="seg" id="tipo"><button data-v="tramo" aria-pressed="true">Tramo</button><button data-v="buzon" aria-pressed="false">Buzón</button><button data-v="dom" aria-pressed="false" hidden>Domiciliaria</button></div>
+ <label for="q" id="ql">Buscar tramo o buzón</label>
  <input id="q" autocomplete="off" placeholder="Nombre o número de buzón (ej. 2622)">
  <ul class="res" id="res"></ul>
  <div class="st" id="load">Cargando catálogo…</div>
@@ -109,7 +109,7 @@ details.sec>summary .cnt{font:600 12px Inter,sans-serif;background:var(--lime);c
  <div class="warn" id="warn"></div>
 </section>
 <section id="nuevo" hidden>
- <div class="seg" id="ntipo"><button data-v="buzon" aria-pressed="true">Buzón nuevo</button><button data-v="tramo" aria-pressed="false">Tramo nuevo</button></div>
+ <div class="seg" id="ntipo"><button data-v="buzon" aria-pressed="true">Buzón nuevo</button><button data-v="tramo" aria-pressed="false">Tramo nuevo</button><button data-v="dom" aria-pressed="false" hidden>Domiciliaria nueva</button></div>
  <form id="fb">
   <div class="two"><div><label for="bd">Denominación</label><input id="bd" required placeholder="B, BZ, BE, BZ03…"></div><div><label for="bn">Número</label><input id="bn" required placeholder="2621 o 784-A"></div></div>
   <div class="two"><div><label for="bc">Cuadrante</label><select id="bc" required></select></div><div><label for="be">Estado</label><select id="be"><option>PROYECTADA</option><option>REHABILITADA</option><option>ADICIONAL</option><option>EXISTENTE</option><option>PERITAJE</option></select></div></div>
@@ -127,6 +127,17 @@ details.sec>summary .cnt{font:600 12px Inter,sans-serif;background:var(--lime);c
   <div class="warn" id="tw"></div>
   <button class="go">Guardar tramo en la cola</button>
  </form>
+ <form id="fd" hidden>
+  <label for="dl">Lote</label><input id="dl" required autocomplete="off" autocapitalize="characters" placeholder="TH-C84-J-04">
+  <div class="two"><div><label for="di">Buzón inicial</label><input id="di" required list="dlb" autocomplete="off" placeholder="B-1063A"></div><div><label for="df">Buzón final</label><input id="df" required list="dlb" autocomplete="off" placeholder="B-1059"></div></div>
+  <label for="dc">Cuadrante</label><select id="dc" required></select>
+  <div class="two"><div><label for="dfr">Frente</label><input id="dfr" required inputmode="numeric"></div><div><label for="dse">Sector</label><input id="dse" required inputmode="numeric"></div></div>
+  <label for="dca">Calle</label><input id="dca" required list="dlc" autocomplete="off" placeholder="AV. TAHUANTINSUYO"><datalist id="dlc"></datalist>
+  <div class="two"><div><label for="dr">Condición de la red</label><select id="dr"><option value="">—</option><option>REHABILITADO</option><option>PROYECTADO</option><option>ADICIONAL</option></select></div><div><label for="dx">Condición de la conexión</label><select id="dx" required><option value="">—</option><option>REHABILITADO</option><option>PROYECTADO</option></select></div></div>
+  <label for="dt">Tipo de conexión</label><select id="dt" required><option>AI</option><option>AII</option></select>
+  <div class="warn" id="dw"></div>
+  <button class="go">Guardar domiciliaria en la cola</button>
+ </form>
 </section>
 <section id="cola" hidden>
  <div class="st" id="dbst">Conectando…</div>
@@ -142,6 +153,11 @@ details.sec>summary .cnt{font:600 12px Inter,sans-serif;background:var(--lime);c
 const $=s=>document.getElementById(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const norm=s=>String(s||'').toUpperCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/´|`|'/g,'Q').replace(/\d+/g,d=>String(+d)).replace(/[^A-Z0-9Q]/g,'');
+// Lotes: punto, guion y espacio valen lo mismo, pero entre dos números se conserva la separación (CP4-62 no es CP46-2). Igual que Norm en aplicar_domiciliarias.ps1.
+const normL=s=>String(s??'').toUpperCase().replace(/[´`'’′]/g,'Q').normalize('NFD').replace(/\p{Mn}/gu,'').replace(/[0-9]+/g,d=>d.replace(/^0+(?=.)/,'')).replace(/([0-9])[^A-Z0-9]+(?=[0-9])/g,'$1_').replace(/[^A-Z0-9_]/g,'');
+// Un lote puede tener dos conexiones en tramos distintos: la clave lleva el tramo.
+const claveDom=(l,i,f)=>normL(l)+'|'+normL(i)+'|'+normL(f);
+const claveR=r=>r.objeto==='dom'?claveDom(r.nombre,r.ini,r.fin):norm(r.nombre);
 const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
 const toast=m=>{const t=$('toast');t.textContent=m;t.classList.add('on');clearTimeout(toast.h);toast.h=setTimeout(()=>t.classList.remove('on'),2800)};
 const tag=e=>`<span class="tag ${['PROYECTADA','REHABILITADA','ADICIONAL'].includes(e)?e:'otro'}">${esc(e||'—')}</span>`;
@@ -161,7 +177,7 @@ const MEM=(()=>{let p;
   salida:()=>op('salida','readonly',s=>s.getAll()),poner:x=>op('salida','readwrite',s=>s.put(x)),sacar:u=>op('salida','readwrite',s=>s.delete(u))}})();
 const LS={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
 let codigo=LS.get('cc_codigo')||'',me=LS.get('cc_nombre')||'';
-let CAT=null,SCH={},FL={},tramos=[],buzones=[],tipo='tramo',cur=null,edits={},hist=[],rows=[],db=null;
+let CAT=null,SCH={},FL={},tramos=[],buzones=[],doms=[],tipo='tramo',cur=null,edits={},hist=[],rows=[],db=null;
 let servidor=[],salida=[],recientes=[],enLinea=null,catNuevo=false,catCargando=false;
 const fkey=x=>x.h+'|'+x.c;
 function flat(S){const o=[];S.forEach((s,si)=>s[1].forEach((b,bi)=>b[1].forEach(x=>o.push({...x,sec:s[0],blk:b[0]}))));return o}
@@ -176,55 +192,72 @@ async function cargarCatalogo(){
  catch(e){if(CAT)textoCatalogo();else $('load').textContent='No se pudo cargar el catálogo: '+e.message+'. Conéctate a internet una vez para guardarlo en este celular.'}
  finally{catCargando=false}
 }
-function textoCatalogo(){$('load').textContent=(catNuevo?'Catálogo del Excel al ':'Catálogo guardado en el celular, del Excel al ')+CAT.fecha+' · '+CAT.t.length+' tramos · '+CAT.b.length+' buzones'}
+function textoCatalogo(){$('load').textContent=(catNuevo?'Catálogo del Excel al ':'Catálogo guardado en el celular, del Excel al ')+CAT.fecha+' · '+CAT.t.length+' tramos · '+CAT.b.length+' buzones'+(CAT.dom?' · '+CAT.dom.l.length+' domiciliarias (al '+CAT.dom.fecha+')':'')}
+const lista=t=>t==='tramo'?tramos:t==='buzon'?buzones:doms;
 function usarCatalogo(c){CAT=c;
  SCH=CAT.schema;FL={tramo:flat(SCH.tramo),buzon:flat(SCH.buzon)};
  tramos=CAT.t.map(r=>({n:r[0],c:r[1],e:r[2],v:r[3],k:norm(r[0]),parts:String(r[0]).split(/\s+al\s+/i).map(norm)}));
  buzones=CAT.b.map(r=>({n:r[0],c:r[1],e:r[2],v:r[3],k:norm(r[0])}));
- textoCatalogo();const bc=$('bc').value;
+ usarDom();textoCatalogo();const bc=$('bc').value;
  $('bc').innerHTML='<option value="">—</option>'+[...new Set((CAT.cuad||[]).map(c=>String(c[0])))].map(c=>`<option>${esc(c)}</option>`).join('');$('bc').value=bc;
- nuevosLocales();if(cur){const k=cur.k;const n=(tipo==='tramo'?tramos:buzones).find(x=>x.k===k);if(n&&!Object.keys(edits).length)elegir(n)}
+ nuevosLocales();if(cur){const k=cur.k;const n=lista(tipo).find(x=>x.k===k);if(n&&!Object.keys(edits).length)elegir(n)}
 }
+// lotes del Excel de domiciliarias; si la PC aún no los subió, la opción no aparece
+function usarDom(){const D=CAT.dom;for(const g of ['tipo','ntipo'])$(g).querySelector('[data-v=dom]').hidden=!D;
+ if(!D){doms=[];return}
+ SCH.dom=D.schema.dom;FL.dom=flat(SCH.dom);
+ doms=D.l.map(r=>({n:r[0],c:r[1],calle:r[2],ini:r[3],fin:r[4],fr:r[5],se:r[6],v:r[7],lk:normL(r[0]),k:claveDom(r[0],r[3],r[4])}));
+ const dc=$('dc').value,cs=[...new Set([...doms.map(x=>String(x.c)),...(CAT.cuad||[]).map(c=>String(c[0]))])].filter(Boolean).sort((a,b)=>a.localeCompare(b,'es',{numeric:true}));
+ $('dc').innerHTML='<option value="">—</option>'+cs.map(c=>`<option>${esc(c)}</option>`).join('');$('dc').value=dc;
+ $('dlc').innerHTML=[...new Set(doms.map(x=>String(x.calle).trim()))].sort().map(c=>`<option value="${esc(c)}">`).join('')}
+const repetido=x=>doms.some(y=>y!==x&&y.lk===x.lk);
 function nuevosLocales(){if(!CAT)return;
- const sigue=x=>!x.nuevo||rows.some(r=>norm(r.nombre)===x.k);tramos=tramos.filter(sigue);buzones=buzones.filter(sigue);
+ const sigue=x=>!x.nuevo||rows.some(r=>claveR(r)===x.k);tramos=tramos.filter(sigue);buzones=buzones.filter(sigue);doms=doms.filter(sigue);
  const vv=(t,m)=>FL[t].map(x=>x.c in m&&m[x.c]!==''&&m[x.c]!==undefined?m[x.c]:null);
  for(const r of rows){if(r.tipo==='nuevo_buzon'&&!r.aplicado&&!buzones.some(b=>b.k===norm(r.nombre)))buzones.push({n:r.nombre,c:r.cuadrante,e:r.estadoRed,v:vv('buzon',{'ESTADO DE BUZON':r.estadoRed,'CUADRANTE':r.cuadrante,'COTA TAPA':r.cotaTapa,'COTA FONDO':r.cotaFondo,'OBSERVACION':r.obs}),k:norm(r.nombre),nuevo:1});
+  if(r.tipo==='dom_nuevo'&&!r.aplicado&&FL.dom&&!doms.some(d=>d.k===claveR(r)))doms.push({n:r.nombre,c:r.cuadrante,calle:r.calle,ini:r.ini,fin:r.fin,fr:r.frente,se:r.sector,v:vv('dom',{'C.RED':r.cred,'C.CONEXION':r.cconexion,'TIPO DE CONEXIÓN':r.tipoConexion}),lk:normL(r.nombre),k:claveR(r),nuevo:1});
   if(r.tipo==='nuevo_tramo'&&!r.aplicado&&!tramos.some(t=>t.k===norm(r.nombre)))tramos.push({n:r.nombre,c:'',e:r.estadoRed,v:vv('tramo',{'ESTADO TRAMO':r.estadoRed,'LH':r.lh}),k:norm(r.nombre),parts:[norm(r.ini),norm(r.fin)],nuevo:1});}
  $('dlb').innerHTML=buzones.map(b=>`<option value="${esc(b.n)}">`).join('');}
 // --- búsqueda ---
-function buscar(q){const list=tipo==='tramo'?tramos:buzones;const k=norm(q);if(!k)return[];
+function buscarDom(q){const k=normL(q),p=norm(q);if(!k)return[];
+ return doms.map(x=>{let s=0;if(x.lk===k)s=100;else if(x.lk.startsWith(k))s=70;else if(x.lk.includes(k))s=60;else if(p.length>2&&norm(x.n).includes(p))s=50;else if(normL(x.ini)===k||normL(x.fin)===k)s=40;else if(p.length>2&&norm(x.calle).includes(p))s=30;return[s,x]})
+  .filter(a=>a[0]).sort((a,b)=>b[0]-a[0]||a[1].n.localeCompare(b[1].n,'es',{numeric:true})).slice(0,30).map(a=>a[1])}
+function buscar(q){if(tipo==='dom')return buscarDom(q);const list=tipo==='tramo'?tramos:buzones;const k=norm(q);if(!k)return[];
  const toks=(q.match(/[A-Za-z]*\s*-?\s*\d+[A-Za-z]?/g)||[]).map(norm).filter(Boolean);
  return list.map(x=>{let s=0;if(x.k===k)s=100;else if(x.k.includes(k))s=60-x.k.length/10;
   else if(tipo==='tramo'&&toks.length){const h=toks.filter(t=>x.parts.some(p=>p===t||p.endsWith(t)));s=h.length*25}
   else if(toks.some(t=>x.k===t||x.k.endsWith(t)))s=30;return[s,x]}).filter(a=>a[0]>0).sort((a,b)=>b[0]-a[0]).slice(0,8).map(a=>a[1])}
 let resL=[];
-$('q').oninput=()=>{resL=buscar($('q').value);$('res').innerHTML=resL.map((x,i)=>`<li><button data-i="${i}"><span><b>${esc(x.n)}</b> <span class="meta">${x.c?'C-'+esc(x.c):''}${x.nuevo?' · nuevo':''}</span></span>${tag(x.e)}</button></li>`).join('')};
+$('q').oninput=()=>{resL=buscar($('q').value);$('res').innerHTML=resL.map((x,i)=>`<li><button data-i="${i}"><span><b>${esc(x.n)}</b> <span class="meta">${x.c?'C-'+esc(x.c):''}${tipo==='dom'?' · '+esc(x.ini)+' a '+esc(x.fin)+' · '+esc(x.calle):''}${x.nuevo?' · nuevo':''}</span></span>${tipo==='dom'?'':tag(x.e)}</button></li>`).join('')};
 $('q').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();if(resL[0])elegir(resL[0])}};
 $('res').onclick=e=>{const b=e.target.closest('button');if(b)elegir(resL[+b.dataset.i])};
-$('tipo').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(Object.keys(edits).length&&$('tipo').dataset.c!=='1'){$('tipo').dataset.c='1';toast('Tienes cambios sin guardar. Toca otra vez para descartarlos.');return}$('tipo').dataset.c='';tipo=b.dataset.v;setSeg($('tipo'),tipo);cerrar();$('q').value='';$('res').innerHTML=''};
+$('tipo').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(Object.keys(edits).length&&$('tipo').dataset.c!=='1'){$('tipo').dataset.c='1';toast('Tienes cambios sin guardar. Toca otra vez para descartarlos.');return}$('tipo').dataset.c='';ponerTipo(b.dataset.v);cerrar();$('q').value='';$('res').innerHTML=''};
+function ponerTipo(t){tipo=t;setSeg($('tipo'),t);$('ql').textContent=t==='dom'?'Buscar lote':'Buscar tramo o buzón';$('q').placeholder=t==='dom'?'Lote, buzón o calle (ej. C84-J-04)':'Nombre o número de buzón (ej. 2622)'}
 function setSeg(el,v){for(const b of el.children)b.setAttribute('aria-pressed',b.dataset.v===v)}
 function cerrar(){cur=null;edits={};hist=[];$('sel').hidden=true;$('ficha').innerHTML='';$('bar').hidden=true;$('warn').textContent=''}
 // --- ficha ---
 function elegir(x){cerrar();cur=x;$('res').innerHTML='';$('q').value=x.n;$('sel').hidden=false;$('sn').textContent=x.n;
- $('sm').innerHTML=`${tag(x.e)}${x.c?' Cuadrante '+esc(x.c):''}${x.nuevo?' · aún no está en el Excel (va en la cola)':''}`;
+ $('sm').innerHTML=`${tipo==='dom'?esc(x.ini)+' a '+esc(x.fin)+'<br>'+esc(x.calle)+' ·':tag(x.e)}${x.c?' Cuadrante '+esc(x.c):''}${tipo==='dom'&&repetido(x)?'<br><b>Este lote tiene más de una conexión. Revisa que el tramo sea el correcto.</b>':''}${x.nuevo?' · aún no está en el Excel (va en la cola)':''}`;
  pintarFicha();$('bar').hidden=false;estadoBar()}
-function enCola(){if(!cur)return{};const m={};for(const r of rows)if(!r.aplicado&&r.tipo==='cambios'&&r.objeto===tipo&&norm(r.nombre)===cur.k)for(const c of r.cambios||[]){m[c.h+'|'+c.c]={v:c.v,autor:r.autor,creado:r.creado}}return m}
-function valExcel(i){const x=FL[tipo][i],k=fkey(x);let v=cur.v[i];for(const r of rows){if(r.aplicado&&r.tipo==='cambios'&&r.objeto===tipo&&norm(r.nombre)===cur.k&&(r.escritos||[]).includes(k)){const c=(r.cambios||[]).find(c=>fkey(c)===k);if(c){v=c.v;break}}}return v===undefined?null:v}
+const esCambio=r=>r.tipo==='cambios'||r.tipo==='dom_cambios';
+function enCola(){if(!cur)return{};const m={};for(const r of rows)if(!r.aplicado&&esCambio(r)&&r.objeto===tipo&&claveR(r)===cur.k)for(const c of r.cambios||[]){m[c.h+'|'+c.c]={v:c.v,autor:r.autor,creado:r.creado}}return m}
+function valExcel(i){const x=FL[tipo][i],k=fkey(x);let v=cur.v[i];for(const r of rows){if(r.aplicado&&esCambio(r)&&r.objeto===tipo&&claveR(r)===cur.k&&(r.escritos||[]).includes(k)){const c=(r.cambios||[]).find(c=>fkey(c)===k);if(c){v=c.v;break}}}return v===undefined?null:v}
 function pintarFicha(){
  const S=SCH[tipo],F=FL[tipo],q=enCola();let i=0;
- const pend=Object.keys(q).length;$('pq').textContent=pend?pend+' campo(s) de este '+tipo+' ya están en la cola sin pasar al Excel (se marcan abajo).':'';
+ const pend=Object.keys(q).length;$('pq').textContent=pend?pend+' campo(s) de '+(tipo==='dom'?'esta domiciliaria':'este '+tipo)+' ya están en la cola sin pasar al Excel (se marcan abajo).':'';
  $('ficha').innerHTML=S.map((s,si)=>{let nc=0;const blks=s[1].map(b=>`<div class="blk"><h3>${esc(b[0])}</h3>${b[1].map(()=>{const x=F[i],idx=i++;const ev=valExcel(idx);if(ev!==null&&ev!=='')nc++;return campo(x,idx,ev,q[fkey(x)])}).join('')}</div>`).join('');
   return`<details class="sec" ${si===0?'open':''}><summary>${esc(s[0])}<span class="cnt" data-s="${si}">${nc} con dato</span></summary>${blks}</details>`}).join('');
 }
 function campo(x,i,ev,q){const v=i in edits?edits[i]:ev,id='f'+i,ex=ev!==null&&ev!==''?'Excel: '+esc(ev):'vacío en Excel';
  const qq=q?`<div class="q">En cola: ${esc(q.v)} (${esc(quien(q.autor))}, ${esc(hora(q.creado))})</div>`:'';
  let inp;
+ if(x.fijo&&ev!==null&&ev!=='')return`<div class="fl" id="w${i}"><label>${esc(x.l)}<span class="ex">viene del Excel</span></label><div>${esc(ev)}</div></div>`;
  if(x.t==='st')inp=`<div class="seg st" data-i="${i}">${x.o.map(o=>`<button type="button" data-v="${esc(o)}" aria-pressed="${v===o}">${esc(o==='SIN APROBAR'?'Sin aprobar':o==='NO APLICA'?'No aplica':o[0]+o.slice(1).toLowerCase())}</button>`).join('')}</div>`;
  else if(x.t==='sel'||x.c==='CUADRANTE'){const o=x.c==='CUADRANTE'?[...new Set((CAT.cuad||[]).map(c=>String(c[0])))]:[...x.o];if(v!==null&&v!==''&&!o.includes(String(v)))o.unshift(String(v));inp=`<select id="${id}" data-i="${i}"><option value=""></option>${o.map(z=>`<option ${String(v)===z?'selected':''}>${esc(z)}</option>`).join('')}</select>`}
  else inp=`<input id="${id}" data-i="${i}" ${x.t==='date'?'type="date"':x.t==='month'?'type="month"':x.t==='num'?'inputmode="decimal"':''} value="${esc(v??'')}">`;
  return`<div class="fl${i in edits?' chg':''}" id="w${i}"><label for="${id}">${esc(x.l)}<span class="ex">${ex}</span></label>${inp}${qq}</div>`}
 // Una fecha igual al día del catálogo suele ser TODAY() del Excel: se envía la fecha del registro, porque sin señal puede llegar otro día.
-function diaCatalogo(){const m=/^(\d\d)\/(\d\d)\/(\d{4})/.exec(CAT.fecha||'');return m?m[3]+'-'+m[2]+'-'+m[1]:'-'}
+function diaCatalogo(){const m=/^(\d\d)\/(\d\d)\/(\d{4})/.exec((tipo==='dom'?CAT.dom.fecha:CAT.fecha)||'');return m?m[3]+'-'+m[2]+'-'+m[1]:'-'}
 function setEdit(i,v){const F=FL[tipo],x=F[i];const ev=valExcel(i);hist.push([i,i in edits?edits[i]:undefined]);
  if(v===''||v===null){if(ev===null||ev==='')delete edits[i];else edits[i]=''}else if(String(v)===String(ev??''))delete edits[i];else edits[i]=v;
  $('w'+i).classList.toggle('chg',i in edits);
@@ -238,13 +271,16 @@ function estadoBar(){const n=Object.keys(edits).length;$('save').disabled=!(n&&d
  const w=[];if(!db)w.push('Sin conexión a la base de datos: no se puede guardar.');const c=conflictos();if(c.length)w.push('Otra persona ya puso en la cola un valor distinto para: '+c.join(', ')+'. Se aplicará el primero que llegó; el tuyo quedará como conflicto para revisar.');
  const ap=Object.keys(edits).map(Number).filter(i=>FL[tipo][i].t==='st'&&valExcel(i)==='APROBADO');if(ap.length)w.push('Algunos estados ya están APROBADO en el Excel y no se sobrescriben.');
  const F2=FL[tipo],cot=Object.keys(edits).map(Number).filter(i=>/^COTA/.test(F2[i].c)&&edits[i]!==''&&(+edits[i]<3800||+edits[i]>4800));if(cot.length)w.push('Revisa las cotas: en Cerro de Pasco suelen estar entre 4,300 y 4,450.');
+ const num=Object.keys(edits).map(Number).filter(i=>F2[i].t==='num'&&edits[i]!==''),mal=num.filter(i=>!/^-?\d+(\.\d+)?$/.test(edits[i])),alto=num.filter(i=>F2[i].max&&+edits[i]>F2[i].max);
+ if(mal.length){w.push('Escribe solo números en: '+mal.map(i=>F2[i].l).join(', ')+'.');$('save').disabled=true}
+ if(alto.length)w.push('Valor muy alto, revisa que esté en metros: '+alto.map(i=>F2[i].l).join(', ')+'.');
  $('warn').textContent=w.join(' ');$('save').dataset.c=''}
 $('save').onclick=async()=>{if(!db||!cur)return;const F=FL[tipo];const ks=Object.keys(edits).map(Number);if(!ks.length)return;
- const r={tipo:'cambios',objeto:tipo,nombre:cur.n,cambios:ks.map(i=>({h:F[i].h,c:F[i].c,t:F[i].t,d:F[i].d||'',l:F[i].blk+' · '+F[i].l,v:edits[i],antes:valExcel(i)})),creado:Date.now()};
+ const r={tipo:tipo==='dom'?'dom_cambios':'cambios',objeto:tipo,nombre:cur.n,...(tipo==='dom'?{ini:cur.ini,fin:cur.fin,repetido:repetido(cur)}:{}),cambios:ks.map(i=>({h:F[i].h,c:F[i].c,t:F[i].t,d:F[i].d||'',l:F[i].blk+' · '+F[i].l,v:edits[i],antes:valExcel(i)})),creado:Date.now()};
  $('save').disabled=true;
  try{const n=cur.n,en=await guardar(r);toast(en?'Guardado en la cola: '+n+' ('+ks.length+')':SIN+n+' ('+ks.length+')');edits={};hist=[];pintarFicha();estadoBar()}catch(err){toast('No se pudo guardar: '+(err.message||err));$('save').disabled=false}};
 // --- nuevo ---
-$('ntipo').onclick=e=>{const b=e.target.closest('button');if(!b)return;setSeg($('ntipo'),b.dataset.v);$('fb').hidden=b.dataset.v!=='buzon';$('ft').hidden=b.dataset.v!=='tramo'};
+$('ntipo').onclick=e=>{const b=e.target.closest('button');if(!b)return;setSeg($('ntipo'),b.dataset.v);$('fb').hidden=b.dataset.v!=='buzon';$('ft').hidden=b.dataset.v!=='tramo';$('fd').hidden=b.dataset.v!=='dom'};
 $('fb').onsubmit=async e=>{e.preventDefault();if(!db)return toast('Sin conexión a la base');const d=$('bd').value.trim().toUpperCase(),n=$('bn').value.trim().toUpperCase(),nombre=d+'-'+n;
  if(buzones.some(b=>b.k===norm(nombre))){$('bw').textContent=nombre+' ya existe en el Excel o en la cola.';return}
  const ct=+$('bt').value.replace(',','.'),cf=+$('bf').value.replace(',','.');if(((ct&&(ct<3800||ct>4800))||(cf&&(cf<3800||cf>4800))||(ct&&cf&&(ct-cf>8||ct<cf)))&&$('bw').dataset.ok!==nombre){$('bw').textContent='Las cotas se ven raras (altura '+(ct&&cf?(ct-cf).toFixed(2)+' m':'?')+'). Revísalas o pulsa Guardar otra vez para seguir.';$('bw').dataset.ok=nombre;return}
@@ -254,12 +290,31 @@ $('ft').onsubmit=async e=>{e.preventDefault();if(!db)return toast('Sin conexión
  const miss=[i,f].filter(v=>!buzones.some(b=>b.k===norm(v)));
  if(miss.length){$('tw').textContent='Primero agrega como buzón nuevo: '+miss.join(' y ')+'.';return}
  try{const en=await guardar({tipo:'nuevo_tramo',objeto:'tramo',nombre,ini:i,fin:f,estadoRed:$('te').value,lh:$('tl').value.replace(',','.'),obs:$('to').value.trim(),creado:Date.now()});$('ft').reset();$('tw').textContent='';toast(en?'Tramo '+nombre+' en cola. Marca sus partidas aprobadas con su fecha.':SIN+nombre);abrirNuevo('tramo',nombre)}catch(err){toast('No se pudo guardar: '+(err.message||err))}};
-function abrirNuevo(t,nombre){document.querySelector('nav button[data-tab=reg]').click();tipo=t;setSeg($('tipo'),t);const x=(t==='tramo'?tramos:buzones).find(z=>z.k===norm(nombre));if(x)elegir(x)}
+// domiciliaria nueva: el cuadrante propone frente y sector; el tramo propone la condición de la red
+const buzonDe=v=>{const b=buzones.find(b=>normL(b.n)===normL(v));return b?b.n:v.trim().toUpperCase()};
+$('dc').onchange=()=>{const n={};let m=null;for(const x of doms)if(String(x.c)===$('dc').value){const k=x.fr+'|'+x.se;n[k]=(n[k]||0)+1;if(!m||n[k]>n[m])m=k}const[a,b]=m?m.split('|'):['',''];$('dfr').value=a;$('dse').value=b};
+$('di').onchange=$('df').onchange=()=>{const i=normL($('di').value),f=normL($('df').value);if(!i||!f)return;
+ const t=tramos.find(t=>{const p=String(t.n).split(/\s+al\s+/i).map(normL);return p.length===2&&((p[0]===i&&p[1]===f)||(p[0]===f&&p[1]===i))});
+ const e=t&&{REHABILITADA:'REHABILITADO',PROYECTADA:'PROYECTADO',ADICIONAL:'ADICIONAL'}[t.e];if(e)$('dr').value=e};
+$('fd').onsubmit=async e=>{e.preventDefault();if(!db)return toast('Sin conexión a la base');
+ const nombre=$('dl').value.trim().toUpperCase().replace(/\s+/g,' '),ini=buzonDe($('di').value),fin=buzonDe($('df').value),k=claveDom(nombre,ini,fin),w=$('dw');
+ if(!normL(nombre)){w.textContent='Escribe el lote.';return}
+ if(normL(ini)===normL(fin)){w.textContent='El buzón inicial y el final son el mismo.';return}
+ const otros=doms.filter(x=>x.lk===normL(nombre));
+ if(otros.some(x=>x.k===k||x.k===claveDom(nombre,fin,ini))){w.textContent=nombre+' ya existe con ese tramo. Búscalo en Registrar para llenar su ficha.';return}
+ const av=[];if(otros.length)av.push(nombre+' ya existe en el tramo '+otros.map(x=>x.ini+' a '+x.fin).join(' y ')+'. Sigue solo si es una segunda conexión del mismo lote.');
+ const miss=[ini,fin].filter(v=>!buzones.some(b=>normL(b.n)===normL(v)));if(miss.length)av.push('No encuentro en el catálogo: '+miss.join(' y ')+'.');
+ if(av.length&&w.dataset.ok!==k){w.textContent=av.join(' ')+' Si está bien, pulsa Guardar otra vez.';w.dataset.ok=k;return}
+ try{const en=await guardar({tipo:'dom_nuevo',objeto:'dom',nombre,ini,fin,repetido:otros.length>0,cuadrante:$('dc').value,frente:$('dfr').value.trim(),sector:$('dse').value.trim(),calle:$('dca').value.trim().toUpperCase(),cred:$('dr').value,cconexion:$('dx').value,tipoConexion:$('dt').value,creado:Date.now()});
+  $('fd').reset();w.textContent='';w.dataset.ok='';toast(en?'Domiciliaria '+nombre+' en cola. Llena ahora su ficha.':SIN+nombre);
+  document.querySelector('nav button[data-tab=reg]').click();ponerTipo('dom');const x=doms.find(z=>z.k===k);if(x)elegir(x)}catch(err){toast('No se pudo guardar: '+(err.message||err))}};
+function abrirNuevo(t,nombre){document.querySelector('nav button[data-tab=reg]').click();ponerTipo(t);const x=(t==='tramo'?tramos:buzones).find(z=>z.k===norm(nombre));if(x)elegir(x)}
 // --- pestañas y cola ---
 document.querySelector('nav').onclick=e=>{const b=e.target.closest('button');if(!b)return;for(const x of document.querySelectorAll('nav button'))x.setAttribute('aria-selected',x===b);for(const s of ['reg','nuevo','cola'])$(s).hidden=s!==b.dataset.tab};
 function linea(r,del){let t;
- if(r.tipo==='cambios')t='<ul class="cl">'+(r.cambios||[]).map(c=>`<li>${esc(c.l)}: <b>${esc(c.v===''?'(borrar)':c.v)}</b></li>`).join('')+'</ul>';
+ if(esCambio(r))t=(r.objeto==='dom'?`<div class="meta">Domiciliaria · ${esc(r.ini)} a ${esc(r.fin)}</div>`:'')+'<ul class="cl">'+(r.cambios||[]).map(c=>`<li>${esc(c.l)}: <b>${esc(c.v===''?'(borrar)':c.v)}</b></li>`).join('')+'</ul>';
  else if(r.tipo==='nuevo_buzon')t=`<div class="meta">Buzón nuevo · C-${esc(r.cuadrante)} · ${esc(r.estadoRed)}</div>`;
+ else if(r.tipo==='dom_nuevo')t=`<div class="meta">Domiciliaria nueva · ${esc(r.ini)} a ${esc(r.fin)} · C-${esc(r.cuadrante)} · ${esc(r.calle)}</div>`;
  else if(r.tipo==='nuevo_tramo')t=`<div class="meta">Tramo nuevo · ${esc(r.estadoRed)}${r.lh?' · LH '+esc(r.lh):''}</div>`;
  else t=`<div class="meta">${esc(r.partidaNombre||'')} → ${esc(r.estado||'')}</div>`;
  const puede=del&&r.autor===me;
@@ -267,7 +322,7 @@ function linea(r,del){let t;
 function pintarCola(){const p=rows.filter(r=>!r.aplicado),h=rows.filter(r=>r.aplicado);
  $('pend').innerHTML=p.length?p.map(r=>linea(r,1)).join(''):'<div class="empty">No hay registros pendientes de pasar al Excel.</div>';
  $('hecho').innerHTML=h.length?h.slice(0,100).map(r=>linea(r,0)).join(''):'<div class="empty">Nada aplicado todavía.</div>';
- $('sh').textContent=($('dh').open?'▾':'▸')+' Ya aplicados al Excel ('+h.length+') · toca para ver';$('nq').hidden=!p.length;$('nq').textContent=p.length;$('sub').textContent=p.length?p.length+' registro(s) en cola para el Excel'+(salida.length?' · '+salida.length+' por enviar':''):'Llena la ficha del tramo o buzón y queda en cola para el Excel'}
+ $('sh').textContent=($('dh').open?'▾':'▸')+' Ya aplicados al Excel ('+h.length+') · toca para ver';$('nq').hidden=!p.length;$('nq').textContent=p.length;$('sub').textContent=p.length?p.length+' registro(s) en cola para el Excel'+(salida.length?' · '+salida.length+' por enviar':''):'Llena la ficha y queda en cola para el Excel'}
 $('dh').ontoggle=()=>pintarCola();
 $('pend').onclick=async e=>{const b=e.target.closest('[data-del]');if(!b)return;if(b.dataset.c!=='1'){b.dataset.c='1';b.textContent='¿Seguro?';return}try{
  if(b.dataset.loc){if(enviando){toast('Se está enviando. Espera un momento.');return}await MEM.sacar(b.dataset.del);salida=salida.filter(x=>x.uid!==b.dataset.del);juntar();return}

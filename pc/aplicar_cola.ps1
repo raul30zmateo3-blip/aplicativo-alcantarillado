@@ -30,12 +30,12 @@ $CLAVE = @{ 'TOPOGRAFIA'='NOMBRE TRAMO'; 'MECANICA DE SUELOS'='NOMBRE TRAMO'; 'A
 
 # --- abrir Excel (usa el libro si ya está abierto) ---
 $nombreLibro = Split-Path -Leaf $Excel
-$xl = $null; $wb = $null; $propio = $false
+$xl = $null; $wb = $null; $propio = $false; $abierto = $false
 try { $xl = [Runtime.InteropServices.Marshal]::GetActiveObject('Excel.Application') } catch {}
 if ($xl) { foreach ($w in $xl.Workbooks) { if ($w.Name -eq $nombreLibro) { $wb = $w } } }
 if (-not $wb) {
   if (-not $xl) { $xl = New-Object -ComObject Excel.Application; $xl.Visible = $false; $propio = $true }
-  $wb = $xl.Workbooks.Open($Excel)
+  $wb = $xl.Workbooks.Open($Excel); $abierto = $true
 }
 # no escribir si el usuario tiene cambios sin guardar o Excel está ocupado (se reintenta en la siguiente corrida)
 if ($Aplicar -and ((-not $xl.Ready) -or (-not $wb.Saved))) { Write-Host 'OCUPADO: Excel tiene cambios sin guardar o una celda en edición'; exit 3 }
@@ -121,7 +121,7 @@ if ($Catalogo) {
   $obj = [ordered]@{ fecha = (Get-Date -Format 'dd/MM/yyyy HH:mm'); schema = $sch; t = $tr.ToArray(); b = $bz.ToArray(); cuad = $cu.ToArray() }
   $json = ConvertTo-Json -InputObject $obj -Depth 12 -Compress
   [IO.File]::WriteAllText($Catalogo, $json, (New-Object Text.UTF8Encoding $false))
-  if ($propio) { $wb.Close($false); $xl.Quit() }
+  if ($abierto) { $wb.Close($false) }; if ($propio) { $xl.Quit() }
   Write-Host "Catalogo: $($tr.Count) tramos, $($bz.Count) buzones"
   exit 0
 }
@@ -244,7 +244,7 @@ try {
   }
 } finally {
   if ($Aplicar) { $xl.Calculation = $calc; $xl.Calculate(); $wb.Save() }
-  if ($propio) { $wb.Close($false); $xl.Quit() }
+  if ($abierto) { $wb.Close($false) }; if ($propio) { $xl.Quit() }
 }
 
 $modo = if ($Aplicar) { 'APLICADO' } else { 'SIMULACION' }

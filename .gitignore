@@ -4,3 +4,7 @@ cola.json
 resultado*.json
 catalogo.json
 ultimo_catalogo.txt
+cola_dom.json
+catalogo_dom.json
+*.json.nuevo
+ultimo_catalogo_dom.txt
