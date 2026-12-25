@@ -48,30 +48,31 @@ function Igual($a, $b, $t) {
   return $x.ToUpperInvariant() -eq $y.ToUpperInvariant()
 }
 
-# --- abrir Excel: usa el libro si ya está abierto; si no, un Excel aparte y oculto, para no tocar los otros libros abiertos ---
-$nombreLibro = Split-Path -Leaf $Excel
-$xl = $null; $wb = $null; $abierto = $false; $codigo = 0; $calc = $null
-try { $xl = [Runtime.InteropServices.Marshal]::GetActiveObject('Excel.Application') } catch {}
-if ($xl) { foreach ($w in $xl.Workbooks) { if ($w.Name -eq $nombreLibro) { $wb = $w } } }
+. (Join-Path $aqui 'excel_com.ps1')
+$ex = $null; $xl = $null; $wb = $null; $codigo = 0; $calc = $null; $hechas = @()
 try {
-  if (-not $wb) {
-    $xl = New-Object -ComObject Excel.Application; $abierto = $true; $xl.Visible = $false; $xl.DisplayAlerts = $false
-    $wb = $xl.Workbooks.Open($Excel, 0)  # 0 = no preguntar por los vínculos a otros libros
-  }
+  $ex = AbrirLibro $Excel; $xl = $ex.xl; $wb = $ex.wb
   # no escribir si el usuario tiene cambios sin guardar, Excel está ocupado o el libro abrió en solo lectura (se reintenta en la siguiente corrida)
-  if ($Aplicar -and ((-not $xl.Ready) -or ((-not $abierto) -and (-not $wb.Saved)) -or $wb.ReadOnly)) {
+  if ($Aplicar -and ((-not (Prop $xl 'Ready')) -or ((-not $ex.propio) -and (-not (Prop $wb 'Saved'))) -or (Prop $wb 'ReadOnly'))) {
     Write-Host 'OCUPADO: Excel tiene cambios sin guardar, una celda en edición o está en solo lectura'; $codigo = 3; return
   }
 
-  $ws = $wb.Worksheets.Item($HOJA)
-  $lo = $ws.ListObjects.Item($TABLA)
-  $filaEnc = $lo.HeaderRowRange.Row; $col0 = $lo.Range.Column; $nCol = $lo.ListColumns.Count
-  $enc = $lo.HeaderRowRange.Value2; $hdr = @{}
+  # --- leer la tabla completa de una vez y comprobar que llegó entera ---
+  $ws = (Prop $wb 'Worksheets').Item($HOJA)
+  $lo = (Prop $ws 'ListObjects').Item($TABLA)
+  $celdas = Prop $ws 'Cells'
+  $rEnc = Prop $lo 'HeaderRowRange'
+  $filaEnc = [int](Prop $rEnc 'Row'); $col0 = [int](Prop $rEnc 'Column')
+  $nCol = [int](Prop (Prop $lo 'ListColumns') 'Count'); $filas = [int](Prop (Prop $lo 'ListRows') 'Count')
+  if ($filaEnc -lt 1 -or $col0 -lt 1 -or $nCol -lt 2 -or $filas -lt 2) { throw "No se pudo leer la tabla $TABLA (encabezado $filaEnc, columnas $nCol, filas $filas)" }
+  function Rango($f1, $c1, $f2, $c2) { $r = $ws.Range($celdas.Item($f1, $c1), $celdas.Item($f2, $c2)); if ($null -eq $r) { throw 'Excel no devolvio el rango' }; return ,$r }
+  $enc = Prop $rEnc 'Value2'; $hdr = @{}
   for ($c = 1; $c -le $nCol; $c++) { $hdr[([string]$enc[1,$c]).Trim()] = $c }
   function Col($n) { if (-not $hdr.ContainsKey($n)) { throw "No encuentro la columna '$n' en la hoja $HOJA" }; return $hdr[$n] }
-  $filas = $lo.ListRows.Count
-  $datos = $ws.Range($ws.Cells.Item($filaEnc + 1, $col0), $ws.Cells.Item($filaEnc + $filas, $col0 + $nCol - 1)).Value2
   $cL = Col 'LOTE'; $cI = Col 'INICIO'; $cF = Col 'FIN'
+  $rDatos = Rango ($filaEnc + 1) $col0 ($filaEnc + $filas) ($col0 + $nCol - 1)
+  $datos = Prop $rDatos 'Value2'; $formulas = Prop $rDatos 'Formula'
+  foreach ($m in $datos, $formulas) { if ($m -isnot [Array] -or $m.Rank -ne 2 -or $m.GetLength(0) -ne $filas -or $m.GetLength(1) -ne $nCol) { throw 'La tabla no se leyo completa' } }
 
   # --- modo catálogo: exporta los lotes con sus valores actuales para la app ---
   if ($Catalogo) {
@@ -110,54 +111,30 @@ try {
     Anotar $datos[$r,$cL] $datos[$r,$cI] $datos[$r,$cF] ($filaEnc + $r)
     for ($c = 1; $c -le 6; $c++) { if (-not (Vacio $datos[$r,$c])) { $ultima = $r; break } }
   }
-  $sim = @{}      # lo escrito en esta corrida (en simulación, lo que se habría escrito)
-  $cambio = $false
-  function Celda($fila, $n) { return $ws.Cells.Item($fila, $col0 + (Col $n) - 1) }
+  # Primero se decide todo sin tocar el Excel ($plan); después se escribe, se comprueba y recién se guarda.
+  $sim = @{}; $plan = New-Object System.Collections.ArrayList; $filasPlan = $filas
   function Escribir($fila, $n, $valor, $t) {
-    $sim["$fila|$n"] = $valor
-    if (-not $Aplicar) { return }
-    $cel = Celda $fila $n
-    # texto que Excel convertiría solo en fecha o fórmula (12-5, =...): se guarda como texto
-    $v = if ($valor -is [double]) { [double]$valor } elseif (([string]$valor) -match '^[0-9=+@-].') { "'" + [string]$valor } else { [string]$valor }
-    [void]$cel.GetType().InvokeMember('Value2', [Reflection.BindingFlags]::SetProperty, $null, $cel, @($v))
-    if ($t -eq 'date' -and $cel.NumberFormat -eq 'General') { $cel.NumberFormat = 'dd/mm/yyyy' }
-    $script:cambio = $true
+    $c = Col $n; $sim["$fila|$c"] = $valor
+    [void]$plan.Add(@{ fila = $fila; col = $c; valor = $valor; t = $t })
   }
   # estado de una celda: valor, si es fórmula y si esa fórmula es la fecha automática TODAY()
   function Leer($fila, $n) {
-    $o = @{ v = $null; formula = $false; hoy = $false }
-    if ($sim.ContainsKey("$fila|$n")) { $o.v = $sim["$fila|$n"]; return $o }
-    if ($fila -gt $filaEnc + $filas -and -not $Aplicar) { return $o } # fila nueva en simulación
-    $cel = Celda $fila $n; $o.v = $cel.Value2; $o.formula = [bool]$cel.HasFormula
-    if ($o.formula) { $o.hoy = ([string]$cel.Formula) -match 'TODAY\(\)' }
+    $c = Col $n; $o = @{ v = $null; formula = $false; hoy = $false }
+    if ($sim.ContainsKey("$fila|$c")) { $o.v = $sim["$fila|$c"]; return $o }
+    $r = $fila - $filaEnc; if ($r -gt $filas) { return $o }  # fila que se va a agregar
+    $f = [string]$formulas[$r,$c]; $o.v = $datos[$r,$c]
     if ($o.v -is [int]) { $o.v = $null }
+    $o.formula = $f.StartsWith('='); $o.hoy = $o.formula -and $f -match 'TODAY\(\)'
     return $o
   }
-  # Alarga la tabla una fila sin insertar celdas: insertar corre las fórmulas de GIS DOMICILIARIAS y el lote nuevo no saldría ahí
-  function AgregarFila {
-    $u = $filaEnc + $filas; $cf = $col0 + $nCol - 1
-    $debajo = $ws.Range($ws.Cells.Item($u + 1, $col0), $ws.Cells.Item($u + 1, $cf))
-    foreach ($v in $debajo.Value2) { if (-not (Vacio $v)) { throw "Debajo de la tabla hay datos en la fila $($u + 1): no se puede agregar el lote" } }
-    $script:cambio = $true
-    $lo.Resize($ws.Range($ws.Cells.Item($filaEnc, $col0), $ws.Cells.Item($u + 1, $cf)))
-    # mismo formato que la fila anterior (3 = xlFillFormats)
-    [void]$ws.Range($ws.Cells.Item($u, $col0), $ws.Cells.Item($u, $cf)).AutoFill($ws.Range($ws.Cells.Item($u, $col0), $ws.Cells.Item($u + 1, $cf)), 3)
-  }
   function ValorNumTexto($s) { if ($s -match '^(0|[1-9][0-9]{0,14})$') { return [double]$s }; return $s }
-
-  if ($Aplicar) {
-    $dirResp = Join-Path $Salida 'RESPALDOS'; New-Item -ItemType Directory -Force -Path $dirResp | Out-Null
-    $resp = Join-Path $dirResp ("RESPALDO_{0}_{1}" -f $stamp, $wb.Name)
-    $wb.SaveCopyAs($resp)
-    Write-Host "Respaldo: $resp"
-    $calc = $xl.Calculation; $xl.Calculation = -4135  # manual mientras escribe
-  }
 
   # 1) lotes nuevos, 2) fichas, cada uno en orden de llegada
   $items = @($items | Sort-Object creado)
   $orden = @($items | Where-Object { $_.tipo -eq 'dom_nuevo' }) + @($items | Where-Object { $_.tipo -eq 'dom_cambios' })
   foreach ($r in $orden) {
     $out = [ordered]@{ id = $r.id; tipo = $r.tipo; nombre = $r.nombre; resultado = ''; detalle = ''; escritos = @() }
+    $nPlan = $plan.Count; $simAntes = $sim.Clone()
     try {
       $k = Norm $r.nombre; if (-not $k) { throw 'El registro no tiene lote' }
       $tramo = (Norm $r.ini) + '|' + (Norm $r.fin)
@@ -170,8 +147,7 @@ try {
         elseif ($cand.Count -and -not $r.repetido) { $out.resultado = 'conflicto'; $out.detalle = "El lote ya está en la fila $($cand[0].fila) con otro tramo" }
         else {
           # primera fila libre después de la última con datos; si la tabla está llena, se agrega una al final
-          if ($ultima -lt $filas) { $ultima++ }
-          else { if ($Aplicar) { AgregarFila; $filas++ }; $ultima++ }
+          $ultima++; if ($ultima -gt $filasPlan) { $filasPlan = $ultima }
           $fila = $filaEnc + $ultima
           $nuevo = [ordered]@{ 'FRENTE' = (ValorNumTexto $r.frente); 'SECTOR' = (ValorNumTexto $r.sector); 'CUADRANTE' = (ValorNumTexto $r.cuadrante)
             'LOTE' = $r.nombre; 'MANZANA' = '-'; 'CALLE' = $r.calle; 'C.RED' = $r.cred; 'C.CONEXION' = $r.cconexion; 'INICIO' = $r.ini; 'FIN' = $r.fin; 'TIPO DE CONEXIÓN' = $r.tipoConexion }
@@ -209,10 +185,47 @@ try {
           $out.detalle = (@("fila $fila", "escritos: $($hechos.Count)") + $conf + $omit) -join ' · '
         }
       }
-    } catch { $out.resultado = 'error'; $out.detalle = $_.Exception.Message }
+    } catch {
+      # un registro con error no deja nada a medias
+      $plan.RemoveRange($nPlan, $plan.Count - $nPlan); $sim = $simAntes
+      $out.resultado = 'error'; $out.detalle = $_.Exception.Message; $out.escritos = @()
+    }
     [void]$res.Add([pscustomobject]$out)
   }
-  if ($Aplicar) { $xl.Calculation = $calc; $calc = $null; if ($cambio) { $wb.Save() } }
+
+  if ($Aplicar -and $plan.Count) {
+    $dirResp = Join-Path $Salida 'RESPALDOS'; New-Item -ItemType Directory -Force -Path $dirResp | Out-Null
+    $resp = Join-Path $dirResp ("RESPALDO_{0}_{1}" -f $stamp, (Split-Path -Leaf $Excel))
+    $wb.SaveCopyAs($resp)
+    if (-not (Test-Path -LiteralPath $resp)) { throw 'No se pudo crear el respaldo' }
+    Write-Host "Respaldo: $resp"
+    $calc = Prop $xl 'Calculation'; Asignar $xl 'Calculation' (-4135)  # manual mientras escribe
+    if ($filasPlan -gt $filas) {
+      # Alarga la tabla sin insertar celdas: insertar corre las fórmulas de GIS DOMICILIARIAS y el lote nuevo no saldría ahí
+      $u = $filaEnc + $filas; $z = $filaEnc + $filasPlan; $cf = $col0 + $nCol - 1
+      foreach ($v in (Prop (Rango ($u + 1) $col0 $z $cf) 'Value2')) { if (-not (Vacio $v)) { throw "Debajo de la tabla hay datos en la fila $($u + 1): no se puede agregar el lote" } }
+      $lo.Resize((Rango $filaEnc $col0 $z $cf))
+      if ([int](Prop (Prop $lo 'ListRows') 'Count') -ne $filasPlan) { throw 'No se pudo alargar la tabla' }
+      # mismo formato que la última fila (3 = xlFillFormats)
+      [void](Rango $u $col0 $u $cf).AutoFill((Rango $u $col0 $z $cf), 3)
+    }
+    foreach ($e in $plan) {
+      $cel = $celdas.Item($e.fila, $col0 + $e.col - 1); $hechas += $e
+      # texto que Excel convertiría solo en fecha o fórmula (12-5, =...): se guarda como texto
+      $v = if ($e.valor -is [double]) { [double]$e.valor } elseif (([string]$e.valor) -match '^[0-9=+@-].') { "'" + [string]$e.valor } else { [string]$e.valor }
+      Asignar $cel 'Value2' $v
+      if ($e.t -eq 'date' -and (Prop $cel 'NumberFormat') -eq 'General') { Asignar $cel 'NumberFormat' 'dd/mm/yyyy' }
+    }
+    # comprobar celda por celda antes de guardar
+    foreach ($k in $sim.Keys) {
+      $p = $k -split '\|'; $leido = Prop ($celdas.Item([int]$p[0], $col0 + [int]$p[1] - 1)) 'Value2'; $debe = $sim[$k]
+      $bien = if ($debe -is [double]) { $leido -is [double] -and [Math]::Abs($leido - $debe) -lt 0.0001 } else { [string]$leido -ceq [string]$debe }
+      if (-not $bien) { throw "La fila $($p[0]) no quedo bien escrita: no se guarda nada" }
+    }
+    Asignar $xl 'Calculation' $calc; $calc = $null
+    $wb.Save()
+    $hechas = @()
+  }
 
   # el resultado se escribe solo después de guardar: si guardar falla, los registros siguen pendientes
   $modo = if ($Aplicar) { 'APLICADO' } else { 'SIMULACION' }
@@ -225,9 +238,15 @@ try {
   $res | Format-Table nombre, resultado, detalle -AutoSize | Out-String -Width 220 | Write-Host
 } catch {
   Write-Host ('ERROR: ' + $_.Exception.Message); $codigo = 1
+  # si el libro es el que el usuario tiene abierto, se devuelven las celdas a como estaban (el oculto se cierra sin guardar)
+  if ($ex -and -not $ex.propio) {
+    foreach ($e in $hechas) {
+      $r = $e.fila - $filaEnc
+      try { Asignar ($celdas.Item($e.fila, $col0 + $e.col - 1)) 'Formula' $(if ($r -le $filas) { [string]$formulas[$r,$e.col] } else { '' }) } catch {}
+    }
+  }
 } finally {
-  if ($null -ne $calc) { try { $xl.Calculation = $calc } catch {} }
-  if ($abierto -and $wb) { try { $wb.Close($false) } catch {} }
-  if ($abierto -and $xl) { try { $xl.Quit() } catch {} }
+  if ($null -ne $calc) { try { Asignar $xl 'Calculation' $calc } catch {} }
+  CerrarLibro $ex
   exit $codigo
 }

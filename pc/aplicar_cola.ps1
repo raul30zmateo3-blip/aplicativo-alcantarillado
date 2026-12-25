@@ -28,19 +28,13 @@ function Norm([object]$s) {
 $B = 'DATA BUZONES'
 $CLAVE = @{ 'TOPOGRAFIA'='NOMBRE TRAMO'; 'MECANICA DE SUELOS'='NOMBRE TRAMO'; 'ALCANTARILLADO'='NOMBRE TRAMO'; 'DATA BUZONES'='BZ' }
 
-# --- abrir Excel: usa el libro si ya está abierto; si no, un Excel aparte y oculto, para no tocar los otros libros abiertos ---
-$nombreLibro = Split-Path -Leaf $Excel
-$xl = $null; $wb = $null; $propio = $false
-try { $xl = [Runtime.InteropServices.Marshal]::GetActiveObject('Excel.Application') } catch {}
-if ($xl) { foreach ($w in $xl.Workbooks) { if ($w.Name -eq $nombreLibro) { $wb = $w } } }
-if (-not $wb) {
-  $xl = New-Object -ComObject Excel.Application; $xl.Visible = $false; $propio = $true
-  try { $wb = $xl.Workbooks.Open($Excel) } catch { $xl.Quit(); throw }
-}
+# --- abrir Excel ---
+. (Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) 'excel_com.ps1')
+$ex = AbrirLibro $Excel; $xl = $ex.xl; $wb = $ex.wb; $propio = $ex.propio
 # no escribir si el usuario tiene cambios sin guardar o Excel está ocupado (se reintenta en la siguiente corrida)
-if ($Aplicar -and ((-not $xl.Ready) -or ((-not $propio) -and (-not $wb.Saved)) -or $wb.ReadOnly)) {
+if ($Aplicar -and ((-not (Prop $xl 'Ready')) -or ((-not $propio) -and (-not (Prop $wb 'Saved'))) -or (Prop $wb 'ReadOnly'))) {
   Write-Host 'OCUPADO: Excel tiene cambios sin guardar, una celda en edición o está en solo lectura'
-  if ($propio) { $wb.Close($false); $xl.Quit() }
+  CerrarLibro $ex
   exit 3
 }
 $calc = $xl.Calculation
@@ -125,7 +119,7 @@ if ($Catalogo) {
   $obj = [ordered]@{ fecha = (Get-Date -Format 'dd/MM/yyyy HH:mm'); schema = $sch; t = $tr.ToArray(); b = $bz.ToArray(); cuad = $cu.ToArray() }
   $json = ConvertTo-Json -InputObject $obj -Depth 12 -Compress
   [IO.File]::WriteAllText($Catalogo, $json, (New-Object Text.UTF8Encoding $false))
-  if ($propio) { $wb.Close($false); $xl.Quit() }
+  CerrarLibro $ex
   Write-Host "Catalogo: $($tr.Count) tramos, $($bz.Count) buzones"
   exit 0
 }
@@ -248,7 +242,7 @@ try {
   }
 } finally {
   if ($Aplicar) { $xl.Calculation = $calc; $xl.Calculate(); $wb.Save() }
-  if ($propio) { $wb.Close($false); $xl.Quit() }
+  CerrarLibro $ex
 }
 
 $modo = if ($Aplicar) { 'APLICADO' } else { 'SIMULACION' }

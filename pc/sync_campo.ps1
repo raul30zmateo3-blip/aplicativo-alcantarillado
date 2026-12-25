@@ -30,11 +30,11 @@ try {
     [IO.File]::WriteAllText($cola, (ConvertTo-Json -InputObject @($pend) -Depth 12), (New-Object Text.UTF8Encoding $false))
     Remove-Item $rs, $ra -ErrorAction SilentlyContinue
     & powershell -NoProfile -ExecutionPolicy Bypass -File $script -Cola $cola -Resultado $rs -Excel $excel | Out-Null
-    if (Test-Path $rs) { $sim = @(Get-Content -Raw -Encoding UTF8 $rs | ConvertFrom-Json | ForEach-Object { $_ }); Log ('Simulacion: ' + (($sim | Group-Object resultado | ForEach-Object { "$($_.Count) $($_.Name)" }) -join ', ')) }
+    if ($LASTEXITCODE -eq 0 -and (Test-Path $rs)) { $sim = @(Get-Content -Raw -Encoding UTF8 $rs | ConvertFrom-Json | ForEach-Object { $_ }); Log ('Simulacion: ' + (($sim | Group-Object resultado | ForEach-Object { "$($_.Count) $($_.Name)" }) -join ', ')) }
     else { throw 'La simulacion no genero resultado' }
     & powershell -NoProfile -ExecutionPolicy Bypass -File $script -Cola $cola -Aplicar -Resultado $ra -Excel $excel | Out-Null
     if ($LASTEXITCODE -eq 3) { Log "Excel de $nombre con cambios sin guardar o en edicion: se reintenta en 5 min"; return $false }
-    if (-not (Test-Path $ra)) { throw 'La aplicacion no genero resultado' }
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path $ra)) { throw 'La aplicacion no genero resultado' }
     $res = @(Get-Content -Raw -Encoding UTF8 $ra | ConvertFrom-Json | ForEach-Object { $_ })
     $items = @()
     foreach ($x in $res) {
@@ -61,7 +61,7 @@ try {
     if (-not $forzar -and $mt -eq $prev -and (Test-Path $cat)) { return $null }
     $tmp = "$cat.nuevo"; Remove-Item $tmp -ErrorAction SilentlyContinue
     & powershell -NoProfile -ExecutionPolicy Bypass -File $script -Catalogo $tmp -Excel $excel @extra | Out-Null
-    if (-not (Test-Path $tmp)) { throw 'No se genero el catalogo' }
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path $tmp)) { throw 'No se genero el catalogo' }
     Move-Item -Force $tmp $cat
     return $mt
   }
