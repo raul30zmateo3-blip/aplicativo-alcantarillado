@@ -11,6 +11,7 @@ param(
   [string]$Salida = ''
 )
 $ErrorActionPreference = 'Stop'
+if (-not $Esquema) { $Esquema = Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) 'schema.json' }
 if (-not $Salida) { $Salida = Join-Path (Split-Path -Parent $Excel) 'APP_CAMPO' }
 $salida = $Salida
 New-Item -ItemType Directory -Force -Path $salida | Out-Null
@@ -63,7 +64,7 @@ function Indice($h, $keyName) {
   }
   return $h.idx[$keyName]
 }
-function Escribir($cell, $valor) { if ($Aplicar) { [void]$cell.GetType().InvokeMember('Value2', [Reflection.BindingFlags]::SetProperty, $null, $cell, @($valor)) } }
+function Escribir($cell, $valor) { if ($Aplicar) { [void]$cell.GetType().InvokeMember('Value2', [Reflection.BindingFlags]::SetProperty, $null, $cell, @((TextoSeguro $valor))) } }
 function Igual($act, $antes, $t) {
   if ($null -eq $antes -or [string]$antes -eq '') { return $false }
   if (($t -eq 'date' -or $t -eq 'month') -and $act -is [double]) { $d = [datetime]::FromOADate($act); $act = if ($t -eq 'date') { $d.ToString('yyyy-MM-dd') } else { $d.ToString('yyyy-MM') } }
@@ -125,6 +126,8 @@ if ($Catalogo) {
 }
 
 $items = Get-Content -Raw -Encoding UTF8 $Cola | ConvertFrom-Json
+$sch = Get-Content -Raw -Encoding UTF8 $Esquema | ConvertFrom-Json
+$PERMITIDO = @{ tramo = (CamposPermitidos $sch.tramo); buzon = (CamposPermitidos $sch.buzon) }
 $res = New-Object System.Collections.ArrayList
 $sim = @{}  # en simulación recuerda lo que se habría escrito
 
@@ -198,7 +201,12 @@ try {
       else {
         # ficha: lista de cambios campo por campo
         $hechos = @(); $conf = @(); $omit = @()
-        foreach ($c in $r.cambios) {
+        $perm = $PERMITIDO[[string]$r.objeto]; if (-not $perm) { throw 'El registro no dice si es tramo o buzón' }
+        foreach ($c0 in $r.cambios) {
+          $f = $perm["$($c0.h)|$($c0.c)"]
+          if (-not $f) { $omit += "$($c0.l): el aplicativo no puede llenar ese campo"; continue }
+          $c = [pscustomobject]@{ h = $f.h; c = $f.c; t = $f.t; d = $f.d; l = $c0.l; v = $c0.v; antes = $c0.antes }
+          if ($f.t -eq 'st' -and [string]$c.v -ne '' -and $f.o -cnotcontains [string]$c.v) { $omit += "$($c.l): estado no válido"; continue }
           $h = Hoja $c.h; $idx = Indice $h $CLAVE[$c.h]; $k = Norm $r.nombre
           if (-not $idx.ContainsKey($k)) { $omit += "$($c.l): no está en $($c.h)"; continue }
           $fila = $idx[$k]; $cell = $h.ws.Cells($fila, (Col $h $c.c))
@@ -249,7 +257,7 @@ $modo = if ($Aplicar) { 'APLICADO' } else { 'SIMULACION' }
 if (-not $Resultado) { $Resultado = Join-Path $salida "resultado_$modo`_$stamp.json" }
 ConvertTo-Json -InputObject @($res) -Depth 4 | Set-Content -Encoding UTF8 $Resultado
 $pend = $res | Where-Object { $_.resultado -in 'no encontrado','error','omitido','conflicto','parcial' }
-if ($pend) { $pend | Export-Csv -NoTypeInformation -Encoding UTF8 (Join-Path $salida "PENDIENTES_CAMPO_$stamp.csv") }
+if ($pend) { $pend | CsvSeguro | Export-Csv -NoTypeInformation -Encoding UTF8 (Join-Path $salida "PENDIENTES_CAMPO_$stamp.csv") }
 Write-Host "== $modo =="
 $res | Group-Object resultado | ForEach-Object { Write-Host ("{0,-14} {1}" -f $_.Name, $_.Count) }
 $res | Format-Table nombre, resultado, detalle -AutoSize | Out-String -Width 220 | Write-Host

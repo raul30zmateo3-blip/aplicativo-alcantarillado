@@ -1,15 +1,16 @@
 # Aplicativo Alcantarillado
 
 Página web para registrar en campo el avance de redes de alcantarillado (tramos y buzones) y de conexiones domiciliarias (por lote) desde el celular.
-Los registros se guardan en Supabase, protegidos con un código de acceso, y un programa en la PC del responsable
+Cada persona entra con su usuario y contraseña. Los registros se guardan en Supabase y un programa en la PC del responsable
 los escribe en su Excel de control (redes o domiciliarias) con respaldo, simulación y sin pisar lo ya aprobado.
 
-- `index.html`: la página (GitHub Pages).
+- `index.html`, `app.js`, `estilo.css`, `fuentes/`: la página (GitHub Pages).
 - `sw.js`, `manifest.webmanifest`, `icono-*.png`: permiten abrir la página sin internet e instalarla en el celular.
 - `pc/`: programa de la PC (tarea de Windows) que aplica la cola al Excel y sube el catálogo actualizado.
-- `supabase_setup.sql`: tablas y funciones de la base de datos.
+- `supabase_setup.sql`: tablas y funciones de la base de datos. Se puede ejecutar otra vez sin perder datos.
+- `supabase_cerrar_acceso_antiguo.sql`: quita el acceso anterior con código de campo.
 
-La página no contiene datos del Excel: el catálogo de tramos y buzones se descarga de Supabase solo con el código de acceso.
+La página no contiene datos del Excel: el catálogo de tramos y buzones se descarga de Supabase solo después de ingresar.
 
 ## Sin internet
 
@@ -24,3 +25,17 @@ Cada registro va a su propio Excel: tramos y buzones con `pc/aplicar_cola.ps1`, 
 Las domiciliarias se buscan por lote; si un lote tiene dos conexiones, también por su tramo.
 La opción "Domiciliaria" aparece en la página cuando la PC sube por primera vez los lotes.
 Si el Excel de domiciliarias está en otra ruta, se indica en `config.json` con `excel_dom`.
+
+## Seguridad
+
+- El personal de campo ve y quita solo sus registros; el responsable ve todo y crea usuarios en la pestaña Usuarios. Lo comprueba la base de datos, no la página.
+- Contraseñas y códigos se guardan cifrados (bcrypt). En el celular solo queda un pase que vence a los 30 días sin uso.
+- Hay límite de intentos de ingreso y de peticiones. Las tablas están cerradas: solo se llega a los datos por las funciones de `supabase_setup.sql`.
+- La clave *publishable* de `app.js` es pública por diseño. Nunca subir la clave *secret* de Supabase, el código de administrador ni `config.json`.
+- La PC valida cada registro contra `schema.json` y `schema_dom.json`, y escribe como texto lo que parezca una fórmula.
+
+## Al cambiar la página
+
+- Si cambia `app.js` o `estilo.css`, subir el número `?v=` en `index.html`; si no, los celulares siguen con la versión guardada.
+- `index.html` tiene una política (Content-Security-Policy) que bloquea código, estilos y eventos escritos dentro del HTML y cualquier servidor que no sea el de la base de datos.
+- Todo dato que se muestre con `innerHTML` pasa antes por `esc()`.

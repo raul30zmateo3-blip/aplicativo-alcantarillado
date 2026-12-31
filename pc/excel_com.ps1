@@ -26,6 +26,14 @@ namespace ControlCampo {
   if ($hr -ne 0) { throw "No se pudo preparar la comunicacion con Excel (codigo $hr)" }
 }
 
+# Un texto que empieza con = + - @ sería una fórmula en Excel: se antepone ' para que quede como texto y no se ejecute.
+function TextoSeguro($v) { if ($v -is [string] -and $v -match '^[=+@-].') { return "'" + $v }; return $v }
+# Lo mismo para los CSV de pendientes, que se abren con Excel. En un CSV el ' se ve, pero la fórmula no se ejecuta.
+function CsvSeguro { process { $o = [ordered]@{}; foreach ($p in $_.psobject.Properties) { $v = if ($p.Value -is [array]) { $p.Value -join ' ' } else { $p.Value }; $o[$p.Name] = if ($v -is [string] -and $v -match '^\s*[=+@-]') { "'" + $v } else { $v } }; [pscustomobject]$o } }
+# Campos que el aplicativo puede llenar, según el esquema de la PC: "hoja|columna" -> campo.
+# El tipo y las opciones salen de aquí y no de lo que manda el celular, para que nadie pueda disfrazar un cambio.
+function CamposPermitidos($secciones) { $m = @{}; foreach ($s in $secciones) { foreach ($b in $s[1]) { foreach ($f in $b[1]) { $m["$($f.h)|$($f.c)"] = $f } } }; return $m }
+
 # Lee una propiedad y falla si Excel no responde; con $objeto.Propiedad, PowerShell devolvería vacío sin avisar.
 function Prop($objeto, [string]$nombre) {
   if ($null -eq $objeto) { throw "Excel no respondio al leer $nombre" }
