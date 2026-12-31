@@ -98,6 +98,7 @@ try {
 
   $items = @(Get-Content -Raw -Encoding UTF8 $Cola | ConvertFrom-Json | ForEach-Object { $_ })
   $res = New-Object System.Collections.ArrayList
+  $perm = CamposPermitidos ((Get-Content -Raw -Encoding UTF8 $Esquema | ConvertFrom-Json).dom)
 
   # lote normalizado -> lista de conexiones (un mismo lote puede tener dos, en tramos distintos)
   $idx = @{}
@@ -164,7 +165,11 @@ try {
           $out.detalle = if ($cand.Count) { "El lote está $($cand.Count) veces con el mismo tramo" } else { "No encuentro el lote en el Excel ($($r.ini) a $($r.fin))" }
         } else {
           $fila = $cand[0].fila; $hechos = @(); $conf = @(); $omit = @()
-          foreach ($c in $r.cambios) {
+          foreach ($c0 in $r.cambios) {
+            $f = $perm["$($c0.h)|$($c0.c)"]
+            if (-not $f) { $omit += "$($c0.l): el aplicativo no puede llenar ese campo"; continue }
+            $c = [pscustomobject]@{ h = $f.h; c = $f.c; t = $f.t; d = $f.d; l = $c0.l; v = $c0.v; antes = $c0.antes }
+            if ($f.t -eq 'st' -and [string]$c.v -ne '' -and $f.o -cnotcontains [string]$c.v) { $omit += "$($c.l): estado no válido"; continue }
             $a = Leer $fila $c.c; $nuevo = ([string]$c.v).Trim()
             $libre = (Vacio $a.v) -or $a.hoy -or ($c.t -eq 'date' -and $a.v -is [double] -and $a.v -eq 0)
             if ($a.formula -and -not $libre) { $omit += "$($c.l): lo calcula una fórmula"; continue }
@@ -232,7 +237,7 @@ try {
   if (-not $Resultado) { $Resultado = Join-Path $Salida "resultado_dom_$modo`_$stamp.json" }
   ConvertTo-Json -InputObject @($res) -Depth 4 | Set-Content -Encoding UTF8 $Resultado
   $pend = @($res | Where-Object { $_.resultado -in 'error','conflicto','parcial' })
-  if ($Aplicar -and $pend.Count) { $pend | Select-Object id, tipo, nombre, resultado, detalle | Export-Csv -NoTypeInformation -Encoding UTF8 (Join-Path $Salida "PENDIENTES_DOMICILIARIAS_$stamp.csv") }
+  if ($Aplicar -and $pend.Count) { $pend | Select-Object id, tipo, nombre, resultado, detalle | CsvSeguro | Export-Csv -NoTypeInformation -Encoding UTF8 (Join-Path $Salida "PENDIENTES_DOMICILIARIAS_$stamp.csv") }
   Write-Host "== $modo =="
   $res | Group-Object resultado | ForEach-Object { Write-Host ("{0,-14} {1}" -f $_.Name, $_.Count) }
   $res | Format-Table nombre, resultado, detalle -AutoSize | Out-String -Width 220 | Write-Host
