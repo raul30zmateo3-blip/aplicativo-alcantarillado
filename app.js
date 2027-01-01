@@ -56,7 +56,7 @@ function usarCatalogo(c){CAT=c;
  SCH=CAT.schema;FL={tramo:flat(SCH.tramo),buzon:flat(SCH.buzon)};
  tramos=CAT.t.map(r=>({n:r[0],c:r[1],e:r[2],v:r[3],k:norm(r[0]),parts:String(r[0]).split(/\s+al\s+/i).map(norm)}));
  buzones=CAT.b.map(r=>({n:r[0],c:r[1],e:r[2],v:r[3],k:norm(r[0])}));
- usarDom();textoCatalogo();const bc=$('bc').value;
+ $('ncot').hidden=iT('CS 1')<0;usarDom();textoCatalogo();const bc=$('bc').value;
  $('bc').innerHTML='<option value="">—</option>'+[...new Set((CAT.cuad||[]).map(c=>String(c[0])))].map(c=>`<option>${esc(c)}</option>`).join('');$('bc').value=bc;
  nuevosLocales();if(cur){const k=cur.k;const n=lista(tipo).find(x=>x.k===k);if(n&&!Object.keys(edits).length)elegir(n)}
 }
@@ -92,9 +92,46 @@ $('res').onclick=e=>{const b=e.target.closest('button');if(b)elegir(resL[+b.data
 $('tipo').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(Object.keys(edits).length&&$('tipo').dataset.c!=='1'){$('tipo').dataset.c='1';toast('Tienes cambios sin guardar. Toca otra vez para descartarlos.');return}$('tipo').dataset.c='';ponerTipo(b.dataset.v);cerrar();$('q').value='';$('res').innerHTML=''};
 function ponerTipo(t){tipo=t;setSeg($('tipo'),t);$('ql').textContent=t==='dom'?'Buscar lote':'Buscar tramo o buzón';$('q').placeholder=t==='dom'?'Lote, buzón o calle (ej. C84-J-04)':'Nombre o número de buzón (ej. 2622)'}
 function setSeg(el,v){for(const b of el.children)b.setAttribute('aria-pressed',b.dataset.v===v)}
-function cerrar(){cur=null;edits={};hist=[];$('sel').hidden=true;$('ficha').innerHTML='';$('bar').hidden=true;$('warn').textContent=''}
+function cerrar(){cur=null;cal=null;edits={};hist=[];$('sel').hidden=true;$('ficha').innerHTML='';$('bar').hidden=true;$('warn').textContent=''}
+// --- longitud inclinada, igual que el Excel: LI² = LH² + (CS 1 − CLL 2)² ---
+const numero=v=>{const t=String(v??'').trim().replace(',','.');return /^\d+(\.\d+)?$/.test(t)?+t:null};
+const mismo=(a,b)=>Math.abs((numero(a)||0)-(numero(b)||0))<1e-6;
+const iT=c=>FL.tramo?FL.tramo.findIndex(x=>x.h==='TOPOGRAFIA'&&x.c===c):-1;
+const COTAS=['CS 1','CLL 2'],esCota=x=>x.h==='TOPOGRAFIA'&&COTAS.includes(x.c);
+// Cota de fondo del buzón: la que está en la cola sin aplicar o, si no hay, la del Excel.
+function cotaFondo(nombre,soloExcel){const k=norm(nombre);if(!k||!FL.buzon)return'';
+ if(!soloExcel)for(const r of rows)if(!r.aplicado&&r.tipo==='cambios'&&r.objeto==='buzon'&&norm(r.nombre)===k){const c=(r.cambios||[]).find(c=>c.c==='COTA FONDO');if(c&&numero(c.v))return String(c.v)}
+ const b=buzones.find(b=>b.k===k),v=b?b.v[FL.buzon.findIndex(x=>x.c==='COTA FONDO')]:null;return numero(v)?String(v):''}
+const buzonDeCota=c=>String(cur.n).split(/\s+al\s+/i)[COTAS.indexOf(c)]||'';
+// La cota de salida o llegada es la del fondo, salvo que el Excel ya tenga otra escrita.
+function cotaBase(c){const i=iT(c),ev=i>=0?valExcel(i):null,b=buzonDeCota(c);return numero(ev)&&!mismo(ev,cotaFondo(b,true))?String(ev):cotaFondo(b)||(numero(ev)?String(ev):'')}
+// src dice qué escribió la persona: 'lh' calcula la inclinada y 'li' calcula la horizontal.
+function calcular(src,lh,li,s,l){const a=numero(s),b=numero(l),x=numero(src==='li'?li:lh);
+ if(!a||!b)return{txt:'Falta '+(!a&&!b?'la cota de salida y la de llegada':!a?'la cota de salida':'la cota de llegada')+' para calcular.'};
+ if(!x)return{txt:'Escribe la LH o la inclinada para calcular la otra.'};
+ const d=a-b;if(src==='li'&&x<=Math.abs(d))return{txt:'No se puede calcular: la inclinada tiene que ser mayor que el desnivel ('+Math.abs(d).toFixed(3)+' m).'};
+ const h=src==='li'?Math.sqrt(x*x-d*d):x,raro=[a,b].some(c=>c<3800||c>4800)||Math.abs(d)>h*.5;
+ return{lh:h.toFixed(3),li:Math.sqrt(h*h+d*d).toFixed(3),txt:'Desnivel '+d.toFixed(3)+' m · pendiente '+(d/h*1000).toFixed(2)+' por mil.'+(raro?' Revisa las cotas: se ven raras.':d<0?' La llegada está más alta que la salida.':'')}}
+const campoLI=(id,v)=>`<label for="${id}I">Longitud inclinada, LI (m)</label><input id="${id}I" inputmode="decimal" maxlength="20" value="${esc(v)}"><div class="calc" id="${id}R" role="status"></div>`;
+// en la ficha del tramo; "vivo" es lo que se está escribiendo en este momento
+let cal=null;
+function verCal(vivo={}){if(!cal||!$('calI'))return{};const q=enCola();let cola=false;
+ const val=(c,base)=>{const i=iT(c);if(i in vivo)return vivo[i];if(i in edits)return edits[i];const e=i>=0&&q[fkey(FL.tramo[i])];if(e){cola=true;return e.v}return base()};
+ const c=calcular(cal.src,val('LH',()=>valExcel(iT('LH'))),cal.i,val('CS 1',()=>cotaBase('CS 1')),val('CLL 2',()=>cotaBase('CLL 2')));
+ if(cal.src==='lh'){cal.i=c.li||'';$('calI').value=cal.i}
+ $('calR').textContent=c.txt+(cola?' Se usó lo que está en la cola.':'');return c}
+// en el tramo nuevo
+$('ncal').innerHTML=`<div class="two" id="ncot"><div><label for="nueS">Cota de salida</label><input id="nueS" inputmode="decimal" maxlength="20"></div><div><label for="nueL">Cota de llegada</label><input id="nueL" inputmode="decimal" maxlength="20"></div></div>`+campoLI('nue','');
+let nsrc='lh';
+function verNuevo(){const c=calcular(nsrc,$('tl').value,$('nueI').value,$('nueS').value,$('nueL').value);if(nsrc==='li')$('tl').value=c.lh||'';else $('nueI').value=c.li||'';$('nueR').textContent=c.txt}
+$('tl').oninput=()=>{nsrc='lh';verNuevo()};
+$('nueI').oninput=()=>{if($('nueI').value.trim()){nsrc='li';verNuevo()}else{nsrc='lh';$('nueR').textContent=''}};
+// la cota de fondo del buzón se propone sola; si la persona la cambia, se respeta hasta que elija otro buzón
+$('nueS').oninput=$('nueL').oninput=verNuevo;
+$('ti').onchange=()=>{$('nueS').value=cotaFondo($('ti').value);verNuevo()};
+$('tf').onchange=()=>{$('nueL').value=cotaFondo($('tf').value);verNuevo()};
 // --- ficha ---
-function elegir(x){cerrar();cur=x;$('res').innerHTML='';$('q').value=x.n;$('sel').hidden=false;$('sn').textContent=x.n;
+function elegir(x){cerrar();cur=x;if(tipo==='tramo')cal={i:'',src:'lh'};$('res').innerHTML='';$('q').value=x.n;$('sel').hidden=false;$('sn').textContent=x.n;
  $('sm').innerHTML=`${tipo==='dom'?esc(x.ini)+' a '+esc(x.fin)+'<br>'+esc(x.calle)+' ·':tag(x.e)}${x.c?' Cuadrante '+esc(x.c):''}${tipo==='dom'&&repetido(x)?'<br><b>Este lote tiene más de una conexión. Revisa que el tramo sea el correcto.</b>':''}${x.nuevo?' · aún no está en el Excel (va en la cola)':''}`;
  pintarFicha();$('bar').hidden=false;estadoBar()}
 const esCambio=r=>r.tipo==='cambios'||r.tipo==='dom_cambios';
@@ -105,15 +142,16 @@ function pintarFicha(){
  const pend=Object.keys(q).length;$('pq').textContent=pend?pend+' campo(s) de '+(tipo==='dom'?'esta domiciliaria':'este '+tipo)+' ya están en la cola sin pasar al Excel (se marcan abajo).':'';
  $('ficha').innerHTML=S.map((s,si)=>{let nc=0;const blks=s[1].map(b=>`<div class="blk"><h3>${esc(b[0])}</h3>${b[1].map(()=>{const x=F[i],idx=i++;const ev=valExcel(idx);if(ev!==null&&ev!=='')nc++;return campo(x,idx,ev,q[fkey(x)])}).join('')}</div>`).join('');
   return`<details class="sec" ${si===0?'open':''}><summary>${esc(s[0])}<span class="cnt" data-s="${si}">${nc} con dato</span></summary>${blks}</details>`}).join('');
+ verCal();
 }
-function campo(x,i,ev,q){const v=i in edits?edits[i]:ev,id='f'+i,ex=ev!==null&&ev!==''?'Excel: '+esc(ev):'vacío en Excel';
+function campo(x,i,ev,q){id='f'+i,co=tipo==='tramo'&&esCota(x),ba=co?cotaBase(x.c):'',fo=co?cotaFondo(buzonDeCota(x.c)):'',ex=co?(!fo?'el buzón no tiene cota de fondo':mismo(ba,fo)?'igual al fondo del buzón':'fondo del buzón: '+esc(fo)):ev!==null&&ev!==''?'Excel: '+esc(ev):'vacío en Excel',v=i in edits?edits[i]:co?ba:ev;
  const qq=q?`<div class="q">En cola: ${esc(q.v)} (${esc(quien(q.autor))}, ${esc(hora(q.creado))})</div>`:'';
  let inp;
  if(x.fijo&&ev!==null&&ev!=='')return`<div class="fl" id="w${i}"><label>${esc(x.l)}<span class="ex">viene del Excel</span></label><div>${esc(ev)}</div></div>`;
  if(x.t==='st')inp=`<div class="seg st" data-i="${i}">${x.o.map(o=>`<button type="button" data-v="${esc(o)}" aria-pressed="${v===o}">${esc(o==='SIN APROBAR'?'Sin aprobar':o==='NO APLICA'?'No aplica':o[0]+o.slice(1).toLowerCase())}</button>`).join('')}</div>`;
  else if(x.t==='sel'||x.c==='CUADRANTE'){const o=x.c==='CUADRANTE'?[...new Set((CAT.cuad||[]).map(c=>String(c[0])))]:[...x.o];if(v!==null&&v!==''&&!o.includes(String(v)))o.unshift(String(v));inp=`<select id="${id}" data-i="${i}"><option value=""></option>${o.map(z=>`<option ${String(v)===z?'selected':''}>${esc(z)}</option>`).join('')}</select>`}
  else inp=`<input id="${id}" data-i="${i}" ${x.t==='date'?'type="date"':x.t==='month'?'type="month"':x.t==='num'?'inputmode="decimal"':''} maxlength="500" value="${esc(v??'')}">`;
- return`<div class="fl${i in edits?' chg':''}" id="w${i}"><label for="${id}">${esc(x.l)}<span class="ex">${ex}</span></label>${inp}${qq}</div>`}
+ return`<div class="fl${i in edits?' chg':''}" id="w${i}"><label for="${id}">${esc(x.l)}<span class="ex">${ex}</span></label>${inp}${qq}</div>${cal&&i===(iT('CLL 2')<0?iT('LH'):iT('CLL 2'))?'<div class="fl">'+campoLI('cal',cal.i)+'</div>':''}`}
 // Una fecha igual al día del catálogo suele ser TODAY() del Excel: se envía la fecha del registro, porque sin señal puede llegar otro día.
 function diaCatalogo(){const m=/^(\d\d)\/(\d\d)\/(\d{4})/.exec((tipo==='dom'?CAT.dom.fecha:CAT.fecha)||'');return m?m[3]+'-'+m[2]+'-'+m[1]:'-'}
 function setEdit(i,v){const F=FL[tipo],x=F[i];const ev=valExcel(i);hist.push([i,i in edits?edits[i]:undefined]);
@@ -123,12 +161,21 @@ function setEdit(i,v){const F=FL[tipo],x=F[i];const ev=valExcel(i);hist.push([i,
  estadoBar()}
 $('ficha').addEventListener('click',e=>{const b=e.target.closest('.seg.st button');if(!b)return;const g=b.parentElement,i=+g.dataset.i;const v=b.getAttribute('aria-pressed')==='true'?'':b.dataset.v;setSeg(g,v);setEdit(i,v)});
 $('ficha').addEventListener('change',e=>{const el=e.target;if(el.dataset.i===undefined)return;let v=el.value.trim();if(el.inputMode==='decimal')v=v.replace(',','.');setEdit(+el.dataset.i,v)});
-$('undo').onclick=()=>{const h=hist.pop();if(!h)return;const[i,old]=h;if(old===undefined)delete edits[i];else edits[i]=old;pintarFicha();estadoBar()};
+// Va después del anterior para calcular con el dato ya registrado.
+$('ficha').addEventListener('input',e=>{if(!cal)return;const el=e.target,i=el.dataset.i===undefined?-1:+el.dataset.i,lh=iT('LH');
+ if(el.id==='calI'){cal.i=el.value;cal.src=cal.i.trim()?'li':'lh';if(cal.src==='lh'){$('calR').textContent='';return}}
+ else if(i===lh)cal.src='lh';else if(i<0||!esCota(FL.tramo[i]))return;
+ const c=verCal(i>=0?{[i]:el.value}:{});if(cal.src==='li')$('f'+lh).value=c.lh||(valExcel(lh)??'')});
+$('ficha').addEventListener('change',e=>{if(!cal)return;const el=e.target,i=el.dataset.i===undefined?-1:+el.dataset.i,lh=iT('LH');
+ if(el.id!=='calI'&&(i<0||(i!==lh&&!esCota(FL.tramo[i]))))return;
+ const c=verCal();if(cal.src!=='li')return;
+ if(c.lh)setEdit(lh,c.lh);else if(lh in edits){hist.push([lh,edits[lh]]);delete edits[lh];$('w'+lh).classList.remove('chg');estadoBar()}});
+$('undo').onclick=()=>{const h=hist.pop();if(!h)return;const[i,old]=h;if(old===undefined)delete edits[i];else edits[i]=old;if(cal&&tipo==='tramo')cal.src='lh';pintarFicha();estadoBar()};
 function conflictos(){const q=enCola(),F=FL[tipo];return Object.keys(edits).map(Number).filter(i=>{const c=q[fkey(F[i])];return c&&String(c.v)!==String(edits[i])}).map(i=>F[i].blk+' · '+F[i].l)}
 function estadoBar(){const n=Object.keys(edits).length;$('save').disabled=!(n&&db);$('save').textContent=n?'Guardar '+n+' cambio'+(n>1?'s':''):'Sin cambios';
  const w=[];if(!db)w.push('Sin conexión a la base de datos: no se puede guardar.');const c=conflictos();if(c.length)w.push('Otra persona ya puso en la cola un valor distinto para: '+c.join(', ')+'. Se aplicará el primero que llegó; el tuyo quedará como conflicto para revisar.');
  const ap=Object.keys(edits).map(Number).filter(i=>FL[tipo][i].t==='st'&&valExcel(i)==='APROBADO');if(ap.length)w.push('Algunos estados ya están APROBADO en el Excel y no se sobrescriben.');
- const F2=FL[tipo],cot=Object.keys(edits).map(Number).filter(i=>/^COTA/.test(F2[i].c)&&edits[i]!==''&&(+edits[i]<3800||+edits[i]>4800));if(cot.length)w.push('Revisa las cotas: en Cerro de Pasco suelen estar entre 4,300 y 4,450.');
+ const F2=FL[tipo],cot=Object.keys(edits).map(Number).filter(i=>(/^COTA/.test(F2[i].c)||esCota(F2[i]))&&edits[i]!==''&&(+edits[i]<3800||+edits[i]>4800));if(cot.length)w.push('Revisa las cotas: en Cerro de Pasco suelen estar entre 4,300 y 4,450.');
  const num=Object.keys(edits).map(Number).filter(i=>F2[i].t==='num'&&edits[i]!==''),mal=num.filter(i=>!/^-?\d+(\.\d+)?$/.test(edits[i])),alto=num.filter(i=>F2[i].max&&+edits[i]>F2[i].max);
  if(mal.length){w.push('Escribe solo números en: '+mal.map(i=>F2[i].l).join(', ')+'.');$('save').disabled=true}
  if(alto.length)w.push('Valor muy alto, revisa que esté en metros: '+alto.map(i=>F2[i].l).join(', ')+'.');
@@ -136,7 +183,7 @@ function estadoBar(){const n=Object.keys(edits).length;$('save').disabled=!(n&&d
 $('save').onclick=async()=>{if(!db||!cur)return;const F=FL[tipo];const ks=Object.keys(edits).map(Number);if(!ks.length)return;
  const r={tipo:tipo==='dom'?'dom_cambios':'cambios',objeto:tipo,nombre:cur.n,...(tipo==='dom'?{ini:cur.ini,fin:cur.fin,repetido:repetido(cur)}:{}),cambios:ks.map(i=>({h:F[i].h,c:F[i].c,t:F[i].t,d:F[i].d||'',l:F[i].blk+' · '+F[i].l,v:edits[i],antes:valExcel(i)})),creado:Date.now()};
  $('save').disabled=true;
- try{const n=cur.n,en=await guardar(r);toast(en?'Guardado en la cola: '+n+' ('+ks.length+')':SIN+n+' ('+ks.length+')');edits={};hist=[];pintarFicha();estadoBar()}catch(err){toast('No se pudo guardar: '+(err.message||err));$('save').disabled=false}};
+ try{const n=cur.n,en=await guardar(r);toast(en?'Guardado en la cola: '+n+' ('+ks.length+')':SIN+n+' ('+ks.length+')');edits={};hist=[];if(cal)cal.src='lh';pintarFicha();estadoBar()}catch(err){toast('No se pudo guardar: '+(err.message||err));$('save').disabled=false}};
 // --- nuevo ---
 $('ntipo').onclick=e=>{const b=e.target.closest('button');if(!b)return;setSeg($('ntipo'),b.dataset.v);$('fb').hidden=b.dataset.v!=='buzon';$('ft').hidden=b.dataset.v!=='tramo';$('fd').hidden=b.dataset.v!=='dom'};
 $('fb').onsubmit=async e=>{e.preventDefault();if(!db)return toast('Sin conexión a la base');const d=$('bd').value.trim().toUpperCase(),n=$('bn').value.trim().toUpperCase(),nombre=d+'-'+n;
@@ -147,7 +194,14 @@ $('ft').onsubmit=async e=>{e.preventDefault();if(!db)return toast('Sin conexión
  if(tramos.some(t=>t.k===norm(nombre))){$('tw').textContent=nombre+' ya existe.';return}
  const miss=[i,f].filter(v=>!buzones.some(b=>b.k===norm(v)));
  if(miss.length){$('tw').textContent='Primero agrega como buzón nuevo: '+miss.join(' y ')+'.';return}
- try{const en=await guardar({tipo:'nuevo_tramo',objeto:'tramo',nombre,ini:i,fin:f,estadoRed:$('te').value,lh:$('tl').value.replace(',','.'),obs:$('to').value.trim(),creado:Date.now()});$('ft').reset();$('tw').textContent='';toast(en?'Tramo '+nombre+' en cola. Marca sus partidas aprobadas con su fecha.':SIN+nombre);abrirNuevo('tramo',nombre)}catch(err){toast('No se pudo guardar: '+(err.message||err))}};
+ if(nsrc==='li'&&!$('tl').value){$('tw').textContent='Con esa inclinada no se pudo calcular la LH. Completa las cotas o borra la inclinada.';return}
+ // cotas distintas a la de fondo: van como corrección del tramo recién creado, porque el Excel pone solo la de fondo
+ const cot=iT('CS 1')<0?[]:[['CS 1','nueS',i],['CLL 2','nueL',f]].map(([c,id,b])=>({x:FL.tramo[iT(c)],v:$(id).value.trim().replace(',','.'),fo:cotaFondo(b)}));
+ if(cot.some(c=>c.v&&!numero(c.v))){$('tw').textContent='Escribe solo números en las cotas.';return}
+ const otras=cot.filter(c=>c.v&&!mismo(c.v,c.fo)),ahora=Date.now();
+ try{let en=await guardar({tipo:'nuevo_tramo',objeto:'tramo',nombre,ini:i,fin:f,estadoRed:$('te').value,lh:$('tl').value.replace(',','.'),obs:$('to').value.trim(),creado:ahora});
+  if(otras.length)en=await guardar({tipo:'cambios',objeto:'tramo',nombre,cambios:otras.map(({x,v,fo})=>({h:x.h,c:x.c,t:x.t,d:'',l:'Datos generales · '+x.l,v,antes:fo||null})),creado:ahora+1});
+  $('ft').reset();nsrc='lh';$('nueR').textContent='';$('tw').textContent='';toast(en?'Tramo '+nombre+' en cola. Marca sus partidas aprobadas con su fecha.':SIN+nombre);abrirNuevo('tramo',nombre)}catch(err){toast('No se pudo guardar: '+(err.message||err))}};
 // domiciliaria nueva: el cuadrante propone frente y sector; el tramo propone la condición de la red
 const buzonDe=v=>{const b=buzones.find(b=>normL(b.n)===normL(v));return b?b.n:v.trim().toUpperCase()};
 $('dc').onchange=()=>{const n={};let m=null;for(const x of doms)if(String(x.c)===$('dc').value){const k=x.fr+'|'+x.se;n[k]=(n[k]||0)+1;if(!m||n[k]>n[m])m=k}const q=(CAT.cuad||[]).find(r=>String(r[0])===$('dc').value);

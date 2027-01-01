@@ -211,7 +211,9 @@ try {
           if (-not $idx.ContainsKey($k)) { $omit += "$($c.l): no está en $($c.h)"; continue }
           $fila = $idx[$k]; $cell = $h.ws.Cells($fila, (Col $h $c.c))
           $congela = $cell.HasFormula -and ($c.t -eq 'date') -and ([string]$cell.Formula -match 'TODAY\(\)')
-          if ($cell.HasFormula -and -not $congela) { $omit += "$($c.l): es fórmula"; continue }
+          # cota de salida o llegada: la tabla trae la fórmula "igual al fondo del buzón"; una cota distinta del campo la reemplaza
+          $deFondo = $cell.HasFormula -and $c.h -eq 'TOPOGRAFIA' -and ($c.c -eq 'CS 1' -or $c.c -eq 'CLL 2') -and ([string]$cell.Formula -match '\[CF [12]\]|DATA BUZONES')
+          if ($cell.HasFormula -and -not $congela -and -not $deFondo) { $omit += "$($c.l): es fórmula"; continue }
           $act = $cell.Value2; $sk = "$($c.h)|$fila|$($c.c)"
           if ($sim.ContainsKey($sk)) { $act = $sim[$sk] }
           $vacio = ($null -eq $act) -or ([string]$act).Trim() -eq '' -or (($c.t -eq 'date' -or $c.t -eq 'month') -and $act -is [double] -and $act -eq 0)
@@ -226,6 +228,7 @@ try {
           $actS = ([string]$act).Trim().ToUpper()
           $igual = (-not $vacio) -and ((($val -is [double]) -and ($act -is [double]) -and [Math]::Abs($act - $val) -lt 1e-6) -or ($actS -eq ([string]$val).Trim().ToUpper()))
           if ($igual) { continue }
+          if ($deFondo -and -not $sim.ContainsKey($sk)) { $vacio = $true }
           if ($c.t -eq 'st') {
             if ($actS -eq 'APROBADO') { $conf += "$($c.l): ya APROBADO en Excel"; continue }
           } elseif (-not $vacio -and -not (Igual $act $c.antes $c.t)) { $conf += "$($c.l): Excel tiene '$act', campo pedía '$nuevo'"; continue }

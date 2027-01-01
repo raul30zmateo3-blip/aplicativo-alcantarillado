@@ -41,6 +41,8 @@ input:focus,select:focus,textarea:focus,button:focus-visible{outline:3px solid #
 .it{border-bottom:1px solid var(--line);padding:12px 0;display:flex;gap:10px;justify-content:space-between;align-items:flex-start}
 .it b{overflow-wrap:anywhere}
 .it .meta{font-size:13px}
+.calc{color:var(--mute);font-size:14px;margin-top:6px}
+.calc:empty{display:none}
 .empty{color:var(--mute);padding:20px 0}
 #toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:12px;font-weight:600;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw}
 #toast.on{opacity:1}
