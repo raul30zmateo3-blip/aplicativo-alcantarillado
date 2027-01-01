@@ -72,6 +72,48 @@ function Igual($act, $antes, $t) {
   if ([double]::TryParse([string]$act, [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$da) -and [double]::TryParse([string]$antes, [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$db)) { return [Math]::Abs($da - $db) -lt 1e-6 }
   return ([string]$act).Trim().ToUpper() -eq ([string]$antes).Trim().ToUpper()
 }
+# --- terreno en MECANICA DE SUELOS: 1 = rocoso (TR), 2 = normal (TN). Excavación = LI - 1.60 = rocoso + normal ---
+# "TERRENO" no es una columna: resume TIPO DE SUELO y LONG EXCA. Las filas libres traen TN sin longitud; eso todavía no es un terreno elegido.
+$MS = 'MECANICA DE SUELOS'
+function Lleno($v) { return ($null -ne $v -and ([string]$v).Trim() -ne '') }
+function Terreno($t1, $l1, $t2, $l2) {
+  $a = (Lleno $t1) -and (Lleno $l1); $b = (Lleno $t2) -and (Lleno $l2)
+  if (($a -and ([string]$t1).Trim() -ne 'TR') -or ($b -and ([string]$t2).Trim() -ne 'TN')) { return "$t1 + $t2" }
+  if ($a -and $b) { return 'AMBOS' } elseif ($a) { return 'ROCOSO' } elseif ($b) { return 'NORMAL' }
+  return $null
+}
+function FormulaAltura($h) { $x = "Tabla410[[#This Row],[$h]]"; $f = '0'; $i = 9; foreach ($m in '5','4.5','4','3.5','3','2.5','2','1.75','1.5','1.25') { $f = "IF($x<=$m,""$('ABCDEFGHIJ'[$i])"",$f)"; $i-- }; return "=$f" }
+function EscribirFormula($cell, $f) { if ($Aplicar) { [void]$cell.GetType().InvokeMember('Formula', [Reflection.BindingFlags]::SetProperty, $null, $cell, @([string]$f)) } }
+# Deja la fila como las que ya están llenas a mano: tipo, longitud, cama y alturas del terreno que se usa, y vacías las del que no.
+function EscribirTerreno($h, $fila, $ter, $rocoso) {
+  $tr = '[#This Row]'; $notas = @()
+  $alt = "((Tabla19[[#This Row],[CT 1]])-(Tabla19[[#This Row],[CS 1]]))+((Tabla19[[#This Row],[CT 2]])-(Tabla19[[#This Row],[CLL 2]]))"
+  $lados = @(
+    @{ usa = $ter -ne 'NORMAL'; tipo = 'TR'; c = @('TIPO DE SUELO 1','LONG EXCA 1','CAMA DE ARENA','H excavac (m)','H excavac (m)+CAMA','COD ALTURA')
+       long = $(if ($ter -eq 'AMBOS') { $rocoso } else { "=Tabla410[$tr,[LI]]-1.6" }); h = "=ROUNDUP(ROUND((($alt)/2),6),3)" },
+    @{ usa = $ter -ne 'ROCOSO'; tipo = 'TN'; c = @('TIPO DE SUELO 2','LONG EXCA 2','CAMA DE ARENA2','H excavac (m)2','H excavac (m)+CAMA2','COD ALTURA2')
+       long = "=Tabla410[$tr,[LI]]-J$fila-1.6"; h = "=($alt)/2" })
+  foreach ($l in $lados) {
+    $cel = @($l.c | ForEach-Object { ,($h.ws.Cells($fila, (Col $h $_))) })
+    if (-not $l.usa) { if ($Aplicar) { foreach ($x in $cel) { if ($x.HasFormula -or (Lleno $x.Value2)) { [void]$x.ClearContents() } } }; continue }
+    Escribir $cel[0] $l.tipo
+    if ($l.long -is [string]) { EscribirFormula $cel[1] $l.long } else { Escribir $cel[1] $l.long }
+    if ($ter -eq 'AMBOS') { Escribir $cel[2] 0.125 } else { EscribirFormula $cel[2] "=IF(OR(Tabla410[$tr,[$($l.c[0])]]=""TN""),0.1,0.15)" }
+    # una altura escrita a mano se respeta
+    $fs = @($l.h, "=ROUNDUP(ROUND(Tabla410[$tr,[$($l.c[3])]]+Tabla410[$tr,[$($l.c[2])]],6),3)", (FormulaAltura $l.c[4]))
+    for ($i = 0; $i -lt 3; $i++) {
+      if (-not (Lleno $cel[3 + $i].Value2) -or $cel[3 + $i].HasFormula) { EscribirFormula $cel[3 + $i] $fs[$i] }
+      else { $notas += "$($l.c[3 + $i]) está escrito a mano y no se cambió" }
+    }
+  }
+  # la etiqueta del GIS muestra la altura (He) del terreno que se usa
+  $g = $h.ws.Cells($fila, (Col $h 'GIS SUELOS'))
+  if ($g.HasFormula) {
+    $f = ([string]$g.Formula).Replace('[H excavac (m)+CAMA2]', '[H excavac (m)+CAMA]'); if ($ter -eq 'NORMAL') { $f = $f.Replace('[H excavac (m)+CAMA]', '[H excavac (m)+CAMA2]') }
+    if ($f -cne [string]$g.Formula) { EscribirFormula $g $f }
+  }
+  return ,$notas
+}
 function FechaOA($s) { return ([datetime]::ParseExact($s, 'yyyy-MM-dd', $null)).ToOADate() }
 
 
@@ -102,7 +144,9 @@ if ($Catalogo) {
   $tr = New-Object System.Collections.ArrayList
   foreach ($name in $filaDe['TOPOGRAFIA'].Keys) {
     $r0 = $filaDe['TOPOGRAFIA'][$name]; $vals = New-Object System.Collections.ArrayList
-    foreach ($f in $FT) { $rr = $filaDe[$f.h][$name]; if ($rr) { [void]$vals.Add((Conv $D[$f.h][$rr, (Col (Hoja $f.h) $f.c)] $f.t)) } else { [void]$vals.Add($null) } }
+    $rs = $filaDe[$MS][$name]; $ter = $null
+    if ($rs) { $hS = Hoja $MS; $q = @('TIPO DE SUELO 1','LONG EXCA 1','TIPO DE SUELO 2','LONG EXCA 2' | ForEach-Object { $D[$MS][$rs, (Col $hS $_)] }); $ter = Terreno $q[0] $q[1] $q[2] $q[3] }
+    foreach ($f in $FT) { if ($f.h -eq $MS -and $f.c -eq 'TERRENO') { [void]$vals.Add($ter); continue }; $rr = $filaDe[$f.h][$name]; if ($rr) { [void]$vals.Add((Conv $D[$f.h][$rr, (Col (Hoja $f.h) $f.c)] $f.t)) } else { [void]$vals.Add($null) } }
     [void]$tr.Add(@($name, (Conv $D['TOPOGRAFIA'][$r0,$cC] 'num'), $D['TOPOGRAFIA'][$r0,$cE], $vals.ToArray()))
   }
   $hB = Hoja $B; $arr = $D[$B]; $cBZ = Col $hB 'BZ'; $cBC = Col $hB 'CUADRANTE'; $cBE = Col $hB 'ESTADO DE BUZON'
@@ -137,6 +181,8 @@ if ($Aplicar) {
   $wb.SaveCopyAs($resp)
   Write-Host "Respaldo: $resp"
   $xl.Calculation = -4135  # manual mientras escribe
+  # que Excel no copie una fórmula a toda la columna de la tabla
+  $autoFx = Prop $xl.AutoCorrect 'AutoFillFormulasInLists'; $xl.AutoCorrect.AutoFillFormulasInLists = $false
 }
 
 try {
@@ -200,13 +246,14 @@ try {
       }
       else {
         # ficha: lista de cambios campo por campo
-        $hechos = @(); $conf = @(); $omit = @()
+        $hechos = @(); $conf = @(); $omit = @(); $notas = @(); $suelo = @{}
         $perm = $PERMITIDO[[string]$r.objeto]; if (-not $perm) { throw 'El registro no dice si es tramo o buzón' }
         foreach ($c0 in $r.cambios) {
           $f = $perm["$($c0.h)|$($c0.c)"]
           if (-not $f) { $omit += "$($c0.l): el aplicativo no puede llenar ese campo"; continue }
           $c = [pscustomobject]@{ h = $f.h; c = $f.c; t = $f.t; d = $f.d; l = $c0.l; v = $c0.v; antes = $c0.antes }
           if ($f.t -eq 'st' -and [string]$c.v -ne '' -and $f.o -cnotcontains [string]$c.v) { $omit += "$($c.l): estado no válido"; continue }
+          if ($c.h -eq $MS -and $c.c -in 'TERRENO','LONG EXCA 1') { $suelo[$c.c] = $c; continue }  # van juntos, después de la LH y las cotas
           $h = Hoja $c.h; $idx = Indice $h $CLAVE[$c.h]; $k = Norm $r.nombre
           if (-not $idx.ContainsKey($k)) { $omit += "$($c.l): no está en $($c.h)"; continue }
           $fila = $idx[$k]; $cell = $h.ws.Cells($fila, (Col $h $c.c))
@@ -244,15 +291,46 @@ try {
             }
           }
         }
+        if ($suelo.Count) {
+          $h = Hoja $MS; $idx = Indice $h $CLAVE[$MS]; $k = Norm $r.nombre; $cT = $suelo['TERRENO']; $cR = $suelo['LONG EXCA 1']
+          if (-not $idx.ContainsKey($k)) { $omit += "Terreno: no está en $MS" }
+          else {
+            $fila = $idx[$k]; $sk = "$MS|$fila|TERRENO"
+            # una longitud con fórmula cuenta como llena aunque todavía no se haya recalculado
+            $q = @('TIPO DE SUELO 1','LONG EXCA 1','TIPO DE SUELO 2','LONG EXCA 2' | ForEach-Object { $x = $h.ws.Cells($fila, (Col $h $_)); if ($x.HasFormula -and $_ -like 'LONG*') { 'formula' } else { $x.Value2 } })
+            $actT = Terreno $q[0] $q[1] $q[2] $q[3]; $actR = if ($actT -eq 'AMBOS') { if ($q[1] -eq 'formula') { $h.ws.Cells($fila, (Col $h 'LONG EXCA 1')).Value2 } else { $q[1] } } else { $null }
+            if ($sim.ContainsKey($sk)) { $actT = $sim[$sk][0]; $actR = $sim[$sk][1] }
+            $ter = if ($cT -and [string]$cT.v) { [string]$cT.v } elseif (-not $cT) { $actT } else { $null }
+            $roc = if ($ter -ne 'AMBOS') { $null } elseif ($cR -and [string]$cR.v) { [double]::Parse([string]$cR.v, [Globalization.CultureInfo]::InvariantCulture) } else { $actR }
+            $mismoR = ($ter -ne 'AMBOS') -or (($roc -is [double]) -and ($actR -is [double]) -and [Math]::Abs($roc - $actR) -lt 1e-6)
+            if (-not $ter) { $omit += 'Terreno: borrar no permitido' }
+            elseif ($cR -and $ter -ne 'AMBOS') { $omit += 'Excavación en rocoso: solo se escribe cuando el terreno es AMBOS' }
+            elseif ($ter -eq 'AMBOS' -and (-not ($roc -is [double]) -or $roc -le 0)) { $omit += 'Terreno: faltan los metros en rocoso' }
+            elseif ($actT -eq $ter -and $mismoR) { }
+            elseif ($actT -and $actT -ne $ter -and $actT -ne [string]$cT.antes) { $conf += "Terreno: Excel tiene '$actT', campo pedía '$ter'" }
+            elseif ($actT -eq 'AMBOS' -and $ter -eq 'AMBOS' -and -not (Igual $actR $cR.antes 'num')) { $conf += "Excavación en rocoso: Excel tiene '$actR', campo pedía '$roc'" }
+            else {
+              $tot = $null
+              if ($Aplicar) { $xl.Calculate(); $li = $h.ws.Cells($fila, (Col $h 'LI')).Value2; $tot = if ($li -is [double]) { $li - 1.6 } else { 0.0 } }
+              if ($null -ne $tot -and $tot -le 0) { $omit += 'Terreno: la longitud inclinada del Excel no pasa de 1.60; completa la LH y las cotas' }
+              elseif ($null -ne $tot -and $roc -and $roc -ge $tot) { $omit += "Terreno: los metros en rocoso ($roc) no pueden llegar a la excavación total ($([Math]::Round($tot, 3)))" }
+              else {
+                $notas = EscribirTerreno $h $fila $ter $roc; $sim[$sk] = @($ter, $roc)
+                if ($cT) { $hechos += $cT.l; $out.escritos += "$MS|TERRENO" }
+                if ($cR) { $hechos += $cR.l; $out.escritos += "$MS|LONG EXCA 1" }
+              }
+            }
+          }
+        }
         $out.partida = ($r.cambios | ForEach-Object { $_.l }) -join ' | '
         $out.resultado = if ($conf -or $omit) { if ($hechos) { 'parcial' } else { 'conflicto' } } elseif ($hechos) { 'aplicado' } else { 'igual' }
-        $out.detalle = (@("escritos: $($hechos.Count)") + $conf + $omit) -join ' · '
+        $out.detalle = (@("escritos: $($hechos.Count)") + $conf + $omit + $notas) -join ' · '
       }
     } catch { $out.resultado = 'error'; $out.detalle = $_.Exception.Message }
     [void]$res.Add([pscustomobject]$out)
   }
 } finally {
-  if ($Aplicar) { $xl.Calculation = $calc; $xl.Calculate(); $wb.Save() }
+  if ($Aplicar) { $xl.AutoCorrect.AutoFillFormulasInLists = $autoFx; $xl.Calculation = $calc; $xl.Calculate(); $wb.Save() }
   CerrarLibro $ex
 }
 
