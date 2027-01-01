@@ -5,7 +5,7 @@
 <meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow">
 <title>Aplicativo Alcantarillado</title>
 <!-- Al cambiar app.js o estilo.css, subir el número de ?v= para que los celulares bajen la versión nueva. -->
-<link rel="stylesheet" href="estilo.css?v=1">
+<link rel="stylesheet" href="estilo.css?v=2">
 <link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icono-192.png"><meta name="theme-color" content="#00463c">
 </head><body>
 <header><h1>Aplicativo Alcantarillado</h1><div class="sub" id="sub">Llena la ficha y queda en cola para el Excel</div>
@@ -49,6 +49,7 @@
   <label for="tf">Buzón final</label><input id="tf" required list="dlb" autocomplete="off" placeholder="B-2724" maxlength="150">
   <datalist id="dlb"></datalist>
   <div class="two"><div><label for="te">Estado</label><select id="te"><option>PROYECTADA</option><option>REHABILITADA</option><option>ADICIONAL</option></select></div><div><label for="tl">LH (m)</label><input id="tl" inputmode="decimal" placeholder="Opcional" maxlength="150"></div></div>
+  <div id="ncal"></div>
   <label for="to">Observación</label><textarea id="to" maxlength="1000"></textarea>
   <div class="warn" id="tw"></div>
   <button class="go">Guardar tramo en la cola</button>
@@ -85,4 +86,4 @@
 </section>
 </main>
 <div id="toast" role="status"></div>
-<script src="app.js?v=1"></script></body></html>
+<script src="app.js?v=2"></script></body></html>
