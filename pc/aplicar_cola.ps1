@@ -93,6 +93,9 @@ function EscribirTerreno($h, $fila, $ter, $rocoso) {
        long = $(if ($ter -eq 'AMBOS') { $rocoso } else { "=Tabla410[$tr,[LI]]-1.6" }); h = "=ROUNDUP(ROUND((($alt)/2),6),3)" },
     @{ usa = $ter -ne 'ROCOSO'; tipo = 'TN'; c = @('TIPO DE SUELO 2','LONG EXCA 2','CAMA DE ARENA2','H excavac (m)2','H excavac (m)+CAMA2','COD ALTURA2')
        long = "=Tabla410[$tr,[LI]]-J$fila-1.6"; h = "=($alt)/2" })
+  # altura medida y escrita a mano: si el tramo cambia de terreno, pasa al otro lado en vez de perderse
+  $mano = $null
+  foreach ($n in 'H excavac (m)+CAMA','H excavac (m)+CAMA2') { $x = $h.ws.Cells($fila, (Col $h $n)); if ($null -eq $mano -and -not $x.HasFormula -and $x.Value2 -is [double]) { $mano = $x.Value2 } }
   foreach ($l in $lados) {
     $cel = @($l.c | ForEach-Object { ,($h.ws.Cells($fila, (Col $h $_))) })
     if (-not $l.usa) { if ($Aplicar) { foreach ($x in $cel) { if ($x.HasFormula -or (Lleno $x.Value2)) { [void]$x.ClearContents() } } }; continue }
@@ -102,7 +105,8 @@ function EscribirTerreno($h, $fila, $ter, $rocoso) {
     # una altura escrita a mano se respeta
     $fs = @($l.h, "=ROUNDUP(ROUND(Tabla410[$tr,[$($l.c[3])]]+Tabla410[$tr,[$($l.c[2])]],6),3)", (FormulaAltura $l.c[4]))
     for ($i = 0; $i -lt 3; $i++) {
-      if (-not (Lleno $cel[3 + $i].Value2) -or $cel[3 + $i].HasFormula) { EscribirFormula $cel[3 + $i] $fs[$i] }
+      if ($i -eq 1 -and $null -ne $mano -and (-not (Lleno $cel[4].Value2) -or $cel[4].HasFormula)) { Escribir $cel[4] $mano; $notas += "se conservó la altura escrita a mano ($mano)" }
+      elseif (-not (Lleno $cel[3 + $i].Value2) -or $cel[3 + $i].HasFormula) { EscribirFormula $cel[3 + $i] $fs[$i] }
       else { $notas += "$($l.c[3 + $i]) está escrito a mano y no se cambió" }
     }
   }
