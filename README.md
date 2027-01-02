@@ -26,6 +26,14 @@ Las domiciliarias se buscan por lote; si un lote tiene dos conexiones, también 
 La opción "Domiciliaria" aparece en la página cuando la PC sube por primera vez los lotes.
 Si el Excel de domiciliarias está en otra ruta, se indica en `config.json` con `excel_dom`.
 
+## Terreno, excavación y cama
+
+En la ficha del tramo se elige el terreno (rocoso, normal o ambos). La excavación total es la longitud inclinada menos 1.60 m
+y es la suma de rocoso y normal: con ambos se escribe uno y el otro sale por diferencia. Cama: 0.15 rocoso, 0.10 normal, 0.125 ambos.
+Altura de excavación: altura de topografía (promedio de los dos buzones) más la cama. Las alturas escritas a mano en el Excel se conservan.
+`TERRENO` no es una columna del Excel: `aplicar_cola.ps1` lo convierte en TIPO DE SUELO, LONG EXCA, CAMA DE ARENA y alturas
+(1 = rocoso, 2 = normal), con las mismas fórmulas de las filas llenadas a mano.
+
 ## Seguridad
 
 - El personal de campo ve y quita solo sus registros; el responsable ve todo y crea usuarios en la pestaña Usuarios. Lo comprueba la base de datos, no la página.

@@ -99,9 +99,9 @@ const mismo=(a,b)=>Math.abs((numero(a)||0)-(numero(b)||0))<1e-6;
 const iT=c=>FL.tramo?FL.tramo.findIndex(x=>x.h==='TOPOGRAFIA'&&x.c===c):-1;
 const COTAS=['CS 1','CLL 2'],esCota=x=>x.h==='TOPOGRAFIA'&&COTAS.includes(x.c);
 // Cota de fondo del buzón: la que está en la cola sin aplicar o, si no hay, la del Excel.
-function cotaFondo(nombre,soloExcel){const k=norm(nombre);if(!k||!FL.buzon)return'';
- if(!soloExcel)for(const r of rows)if(!r.aplicado&&r.tipo==='cambios'&&r.objeto==='buzon'&&norm(r.nombre)===k){const c=(r.cambios||[]).find(c=>c.c==='COTA FONDO');if(c&&numero(c.v))return String(c.v)}
- const b=buzones.find(b=>b.k===k),v=b?b.v[FL.buzon.findIndex(x=>x.c==='COTA FONDO')]:null;return numero(v)?String(v):''}
+function cotaFondo(nombre,soloExcel,col='COTA FONDO'){const k=norm(nombre);if(!k||!FL.buzon)return'';
+ if(!soloExcel)for(const r of rows)if(!r.aplicado&&r.tipo==='cambios'&&r.objeto==='buzon'&&norm(r.nombre)===k){const c=(r.cambios||[]).find(c=>c.c===col);if(c&&numero(c.v))return String(c.v)}
+ const b=buzones.find(b=>b.k===k),v=b?b.v[FL.buzon.findIndex(x=>x.c===col)]:null;return numero(v)?String(v):''}
 const buzonDeCota=c=>String(cur.n).split(/\s+al\s+/i)[COTAS.indexOf(c)]||'';
 // La cota de salida o llegada es la del fondo, salvo que el Excel ya tenga otra escrita.
 function cotaBase(c){const i=iT(c),ev=i>=0?valExcel(i):null,b=buzonDeCota(c);return numero(ev)&&!mismo(ev,cotaFondo(b,true))?String(ev):cotaFondo(b)||(numero(ev)?String(ev):'')}
@@ -119,7 +119,39 @@ function verCal(vivo={}){if(!cal||!$('calI'))return{};const q=enCola();let cola=
  const val=(c,base)=>{const i=iT(c);if(i in vivo)return vivo[i];if(i in edits)return edits[i];const e=i>=0&&q[fkey(FL.tramo[i])];if(e){cola=true;return e.v}return base()};
  const c=calcular(cal.src,val('LH',()=>valExcel(iT('LH'))),cal.i,val('CS 1',()=>cotaBase('CS 1')),val('CLL 2',()=>cotaBase('CLL 2')));
  if(cal.src==='lh'){cal.i=c.li||'';$('calI').value=cal.i}
- $('calR').textContent=c.txt+(cola?' Se usó lo que está en la cola.':'');return c}
+ $('calR').textContent=c.txt+(cola?' Se usó lo que está en la cola.':'');verSuelo(c.li,vivo);return c}
+// --- terreno: excavación = LI − 1.60 = rocoso + normal. Al escribir una de las dos, la otra sale por diferencia.
+const iS=c=>FL.tramo?FL.tramo.findIndex(x=>x.h==='MECANICA DE SUELOS'&&x.c===c):-1;
+const CAMA={ROCOSO:'0.15',NORMAL:'0.10',AMBOS:'0.125'};
+// La PC llena en el Excel la excavación, la cama y las alturas; de aquí solo van el terreno y los metros en rocoso.
+// Altura de excavación = altura de topografía (promedio de tapa menos cota del tramo, en los dos buzones) + cama. Redondea hacia arriba a 3 decimales, como el Excel.
+function altura(s,l,ter,soloExcel){const[b1,b2]=COTAS.map(buzonDeCota),t1=numero(cotaFondo(b1,soloExcel,'COTA TAPA')),t2=numero(cotaFondo(b2,soloExcel,'COTA TAPA')),a=numero(s),b=numero(l);
+ if(!t1||!t2)return{falta:'la cota tapa de '+[!t1&&b1,!t2&&b2].filter(Boolean).join(' y ')};
+ if(!a||!b)return{falta:'la cota de salida o de llegada'};
+ const h=(t1-a+t2-b)/2;return{h,he:Math.ceil(+((h+ +CAMA[ter])*1000).toFixed(3))/1000}}
+function textoAltura(val,ter){const iA=iS('ALTURA');if(iA<0||!CAMA[ter])return'';
+ const cot=c=>{const i=iT(c),v=val(i);return i in edits||i in cal.vivo||enCola()[fkey(FL.tramo[i])]?v:cotaBase(c)};
+ const x=altura(cot('CS 1'),cot('CLL 2'),ter),ex=numero(valExcel(iA)),te=valExcel(iS('TERRENO')),b=ex&&CAMA[te]?altura(valExcel(iT('CS 1')),valExcel(iT('CLL 2')),te,true):{};
+ const c=x.falta?'Falta '+x.falta+' para calcular la altura de excavación.':'Altura de excavación: '+x.he.toFixed(3)+' m (topografía '+x.h.toFixed(3)+' + cama '+CAMA[ter]+').'+(x.h<=0?' Revisa las cotas.':'');
+ // una altura distinta a la fórmula fue escrita a mano: el programa de la PC la respeta
+ return' '+c+(b.he&&Math.abs(b.he-ex)>.002?' En el Excel está '+ex+' m, escrita a mano, y se conserva.':'')}
+function verSuelo(li,vivo={}){const iT1=iS('TERRENO'),iR=iS('LONG EXCA 1');if(iT1<0||iR<0||!$('sueN'))return;
+ const q=enCola(),val=i=>i in vivo?vivo[i]:i in edits?edits[i]:q[fkey(FL.tramo[i])]?.v??valExcel(i)??'';
+ const ter=val(iT1),amb=ter==='AMBOS',tot=numero(li)?numero(li)-1.6:null;
+ const hayR=iR in vivo||iR in edits||q[fkey(FL.tramo[iR])]||valExcel(iT1)==='AMBOS',roc=amb&&hayR?String(val(iR)).trim():'',nr=numero(roc),mal=roc!==''&&!nr;
+ $('w'+iR).hidden=$('wsueN').hidden=!amb;
+ let t='',err='';
+ if(!CAMA[ter])t=ter?'Terreno del Excel: '+ter+'. Revísalo.':'Elige el terreno para calcular la excavación y la cama.';
+ else if(tot===null)t=err='Completa la LH y las cotas en Topografía para calcular la excavación.';
+ else if(tot<=0)t=err='La longitud inclinada tiene que ser mayor que 1.60 m.';
+ else{t='Excavación total: '+tot.toFixed(3)+' m (inclinada − 1.60). ';
+  if(amb&&!vivo.n){if(mal)err='Escribe solo números en la excavación.';else if(!nr)err='Escribe los metros en rocoso o en normal; el otro sale solo.';else if(nr>=tot-5e-4)err='Cada terreno tiene que ser menor que la excavación total.'}
+  t+=err||'Cama de arena: '+CAMA[ter]+' m.'}
+ cal.vivo=vivo;if(!err)t+=textoAltura(val,ter);
+ if(!('n'in vivo))$('sueN').value=nr&&tot&&nr<tot?(tot-nr).toFixed(3):'';
+ $('sueR').textContent=t;cal.sue={err,tot,ter,iT1,iR}}
+// metros en normal -> metros en rocoso
+function rocosoDe(n){const x=numero(n);if(!x||!cal.sue.tot)return n.trim()&&!x?'?':'';const d=cal.sue.tot-x;return d>=5e-4?d.toFixed(3):String(cal.sue.tot.toFixed(3))}
 // en el tramo nuevo
 $('ncal').innerHTML=`<div class="two" id="ncot"><div><label for="nueS">Cota de salida</label><input id="nueS" inputmode="decimal" maxlength="20"></div><div><label for="nueL">Cota de llegada</label><input id="nueL" inputmode="decimal" maxlength="20"></div></div>`+campoLI('nue','');
 let nsrc='lh';
@@ -144,14 +176,15 @@ function pintarFicha(){
   return`<details class="sec" ${si===0?'open':''}><summary>${esc(s[0])}<span class="cnt" data-s="${si}">${nc} con dato</span></summary>${blks}</details>`}).join('');
  verCal();
 }
-function campo(x,i,ev,q){id='f'+i,co=tipo==='tramo'&&esCota(x),ba=co?cotaBase(x.c):'',fo=co?cotaFondo(buzonDeCota(x.c)):'',ex=co?(!fo?'el buzón no tiene cota de fondo':mismo(ba,fo)?'igual al fondo del buzón':'fondo del buzón: '+esc(fo)):ev!==null&&ev!==''?'Excel: '+esc(ev):'vacío en Excel',v=i in edits?edits[i]:co?ba:ev;
+function campo(x,i,ev,q){id='f'+i,co=tipo==='tramo'&&esCota(x),ba=co?cotaBase(x.c):'',fo=co?cotaFondo(buzonDeCota(x.c)):'',ex=co?(!fo?'el buzón no tiene cota de fondo':mismo(ba,fo)?'igual al fondo del buzón':'fondo del buzón: '+esc(fo)):ev!==null&&ev!==''?'Excel: '+esc(ev):'vacío en Excel',v=i in edits?edits[i]:co?ba:tipo==='tramo'&&i===iS('LONG EXCA 1')&&iS('TERRENO')>=0&&valExcel(iS('TERRENO'))!=='AMBOS'?'':ev;
  const qq=q?`<div class="q">En cola: ${esc(q.v)} (${esc(quien(q.autor))}, ${esc(hora(q.creado))})</div>`:'';
  let inp;
+ if(tipo==='tramo'&&i===iS('ALTURA'))return''; // se muestra con el cálculo del terreno
  if(x.fijo&&ev!==null&&ev!=='')return`<div class="fl" id="w${i}"><label>${esc(x.l)}<span class="ex">viene del Excel</span></label><div>${esc(ev)}</div></div>`;
- if(x.t==='st')inp=`<div class="seg st" data-i="${i}">${x.o.map(o=>`<button type="button" data-v="${esc(o)}" aria-pressed="${v===o}">${esc(o==='SIN APROBAR'?'Sin aprobar':o==='NO APLICA'?'No aplica':o[0]+o.slice(1).toLowerCase())}</button>`).join('')}</div>`;
+ if(x.t==='st')inp=`<div class="seg st" id="${id}" data-i="${i}">${x.o.map(o=>`<button type="button" data-v="${esc(o)}" aria-pressed="${v===o}">${esc(o==='SIN APROBAR'?'Sin aprobar':o==='NO APLICA'?'No aplica':o[0]+o.slice(1).toLowerCase())}</button>`).join('')}</div>`;
  else if(x.t==='sel'||x.c==='CUADRANTE'){const o=x.c==='CUADRANTE'?[...new Set((CAT.cuad||[]).map(c=>String(c[0])))]:[...x.o];if(v!==null&&v!==''&&!o.includes(String(v)))o.unshift(String(v));inp=`<select id="${id}" data-i="${i}"><option value=""></option>${o.map(z=>`<option ${String(v)===z?'selected':''}>${esc(z)}</option>`).join('')}</select>`}
  else inp=`<input id="${id}" data-i="${i}" ${x.t==='date'?'type="date"':x.t==='month'?'type="month"':x.t==='num'?'inputmode="decimal"':''} maxlength="500" value="${esc(v??'')}">`;
- return`<div class="fl${i in edits?' chg':''}" id="w${i}"><label for="${id}">${esc(x.l)}<span class="ex">${ex}</span></label>${inp}${qq}</div>${cal&&i===(iT('CLL 2')<0?iT('LH'):iT('CLL 2'))?'<div class="fl">'+campoLI('cal',cal.i)+'</div>':''}`}
+ return`<div class="fl${i in edits?' chg':''}" id="w${i}"><label for="${id}">${esc(x.l)}<span class="ex">${ex}</span></label>${inp}${qq}</div>${cal&&i===(iT('CLL 2')<0?iT('LH'):iT('CLL 2'))?'<div class="fl">'+campoLI('cal',cal.i)+'</div>':''}${cal&&iS('TERRENO')>=0&&i===iS('LONG EXCA 1')?'<div class="fl" id="wsueN"><label for="sueN">Excavación en normal (m)</label><input id="sueN" inputmode="decimal" maxlength="20"></div><div class="calc" id="sueR" role="status"></div>':''}`}
 // Una fecha igual al día del catálogo suele ser TODAY() del Excel: se envía la fecha del registro, porque sin señal puede llegar otro día.
 function diaCatalogo(){const m=/^(\d\d)\/(\d\d)\/(\d{4})/.exec((tipo==='dom'?CAT.dom.fecha:CAT.fecha)||'');return m?m[3]+'-'+m[2]+'-'+m[1]:'-'}
 function setEdit(i,v){const F=FL[tipo],x=F[i];const ev=valExcel(i);hist.push([i,i in edits?edits[i]:undefined]);
@@ -159,7 +192,12 @@ function setEdit(i,v){const F=FL[tipo],x=F[i];const ev=valExcel(i);hist.push([i,
  $('w'+i).classList.toggle('chg',i in edits);
  if(x.t==='st'&&v==='APROBADO'&&x.d){const j=F.findIndex(y=>y.h===x.h&&y.c===x.d);if(j>=0&&!(j in edits)&&(valExcel(j)===null||valExcel(j)===''||valExcel(j)===diaCatalogo())){edits[j]=today();hist.push([j,undefined]);const el=$('f'+j);if(el)el.value=today();$('w'+j).classList.add('chg')}}
  estadoBar()}
-$('ficha').addEventListener('click',e=>{const b=e.target.closest('.seg.st button');if(!b)return;const g=b.parentElement,i=+g.dataset.i;const v=b.getAttribute('aria-pressed')==='true'?'':b.dataset.v;setSeg(g,v);setEdit(i,v)});
+$('ficha').addEventListener('click',e=>{const b=e.target.closest('.seg.st button');if(!b)return;const g=b.parentElement,i=+g.dataset.i;const v=b.getAttribute('aria-pressed')==='true'?'':b.dataset.v;if(tipo==='tramo'&&i===iS('TERRENO')){ponerTerreno(g,i,v);return}setSeg(g,v);setEdit(i,v)});
+// Cambiar de terreno: los metros en rocoso solo valen cuando hay los dos. Tocar otra vez el elegido deshace el cambio.
+function ponerTerreno(g,i,v){const iR=iS('LONG EXCA 1');if(!v)v=valExcel(i)??'';setSeg(g,v);setEdit(i,v);
+ if(v!=='AMBOS'&&iR in edits){hist.push([iR,edits[iR]]);delete edits[iR];$('w'+iR).classList.remove('chg')}
+ if(!(iR in edits))$('f'+iR).value=valExcel(i)==='AMBOS'?valExcel(iR)??'':'';
+ verCal();estadoBar()}
 $('ficha').addEventListener('change',e=>{const el=e.target;if(el.dataset.i===undefined)return;let v=el.value.trim();if(el.inputMode==='decimal')v=v.replace(',','.');setEdit(+el.dataset.i,v)});
 // Va después del anterior para calcular con el dato ya registrado.
 $('ficha').addEventListener('input',e=>{if(!cal)return;const el=e.target,i=el.dataset.i===undefined?-1:+el.dataset.i,lh=iT('LH');
@@ -168,8 +206,16 @@ $('ficha').addEventListener('input',e=>{if(!cal)return;const el=e.target,i=el.da
  const c=verCal(i>=0?{[i]:el.value}:{});if(cal.src==='li')$('f'+lh).value=c.lh||(valExcel(lh)??'')});
 $('ficha').addEventListener('change',e=>{if(!cal)return;const el=e.target,i=el.dataset.i===undefined?-1:+el.dataset.i,lh=iT('LH');
  if(el.id!=='calI'&&(i<0||(i!==lh&&!esCota(FL.tramo[i]))))return;
- const c=verCal();if(cal.src!=='li')return;
+ const c=verCal();estadoBar();if(cal.src!=='li')return;
  if(c.lh)setEdit(lh,c.lh);else if(lh in edits){hist.push([lh,edits[lh]]);delete edits[lh];$('w'+lh).classList.remove('chg');estadoBar()}});
+// metros en rocoso y en normal: lo que se escribe en uno calcula el otro
+$('ficha').addEventListener('input',e=>{if(!cal?.sue)return;const{iR}=cal.sue;
+ if(e.target.id==='sueN'){const v=rocosoDe(e.target.value);$('f'+iR).value=v==='?'?'':v;verSuelo($('calI').value,{n:1,[iR]:v})}
+ else if(e.target.id==='f'+iR)verSuelo($('calI').value,{[iR]:e.target.value})});
+$('ficha').addEventListener('change',e=>{if(!cal?.sue)return;const{iR}=cal.sue;
+ if(e.target.id==='sueN'){const v=rocosoDe(e.target.value);if(v==='?'){toast('Escribe solo números en la excavación.');e.target.value=''}setEdit(iR,v==='?'?'':v);$('f'+iR).value=v==='?'?'':v}
+ else if(e.target.id!=='f'+iR)return;
+ verSuelo($('calI').value);estadoBar()});
 $('undo').onclick=()=>{const h=hist.pop();if(!h)return;const[i,old]=h;if(old===undefined)delete edits[i];else edits[i]=old;if(cal&&tipo==='tramo')cal.src='lh';pintarFicha();estadoBar()};
 function conflictos(){const q=enCola(),F=FL[tipo];return Object.keys(edits).map(Number).filter(i=>{const c=q[fkey(F[i])];return c&&String(c.v)!==String(edits[i])}).map(i=>F[i].blk+' · '+F[i].l)}
 function estadoBar(){const n=Object.keys(edits).length;$('save').disabled=!(n&&db);$('save').textContent=n?'Guardar '+n+' cambio'+(n>1?'s':''):'Sin cambios';
@@ -179,6 +225,7 @@ function estadoBar(){const n=Object.keys(edits).length;$('save').disabled=!(n&&d
  const num=Object.keys(edits).map(Number).filter(i=>F2[i].t==='num'&&edits[i]!==''),mal=num.filter(i=>!/^-?\d+(\.\d+)?$/.test(edits[i])),alto=num.filter(i=>F2[i].max&&+edits[i]>F2[i].max);
  if(mal.length){w.push('Escribe solo números en: '+mal.map(i=>F2[i].l).join(', ')+'.');$('save').disabled=true}
  if(alto.length)w.push('Valor muy alto, revisa que esté en metros: '+alto.map(i=>F2[i].l).join(', ')+'.');
+ if(tipo==='tramo'&&cal?.sue){const{iT1,iR,err}=cal.sue,ex=valExcel(iT1);if(iT1 in edits||iR in edits){if(err){w.push('Terreno: '+err);$('save').disabled=true}else if(ex)w.push('Vas a corregir el terreno que ya está en el Excel ('+String(ex).toLowerCase()+').')}}
  $('warn').textContent=w.join(' ');$('save').dataset.c=''}
 $('save').onclick=async()=>{if(!db||!cur)return;const F=FL[tipo];const ks=Object.keys(edits).map(Number);if(!ks.length)return;
  const r={tipo:tipo==='dom'?'dom_cambios':'cambios',objeto:tipo,nombre:cur.n,...(tipo==='dom'?{ini:cur.ini,fin:cur.fin,repetido:repetido(cur)}:{}),cambios:ks.map(i=>({h:F[i].h,c:F[i].c,t:F[i].t,d:F[i].d||'',l:F[i].blk+' · '+F[i].l,v:edits[i],antes:valExcel(i)})),creado:Date.now()};
