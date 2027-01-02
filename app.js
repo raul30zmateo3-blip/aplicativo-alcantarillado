@@ -99,9 +99,9 @@ const mismo=(a,b)=>Math.abs((numero(a)||0)-(numero(b)||0))<1e-6;
 const iT=c=>FL.tramo?FL.tramo.findIndex(x=>x.h==='TOPOGRAFIA'&&x.c===c):-1;
 const COTAS=['CS 1','CLL 2'],esCota=x=>x.h==='TOPOGRAFIA'&&COTAS.includes(x.c);
 // Cota de fondo del buzón: la que está en la cola sin aplicar o, si no hay, la del Excel.
-function cotaFondo(nombre,soloExcel){const k=norm(nombre);if(!k||!FL.buzon)return'';
- if(!soloExcel)for(const r of rows)if(!r.aplicado&&r.tipo==='cambios'&&r.objeto==='buzon'&&norm(r.nombre)===k){const c=(r.cambios||[]).find(c=>c.c==='COTA FONDO');if(c&&numero(c.v))return String(c.v)}
- const b=buzones.find(b=>b.k===k),v=b?b.v[FL.buzon.findIndex(x=>x.c==='COTA FONDO')]:null;return numero(v)?String(v):''}
+function cotaFondo(nombre,soloExcel,col='COTA FONDO'){const k=norm(nombre);if(!k||!FL.buzon)return'';
+ if(!soloExcel)for(const r of rows)if(!r.aplicado&&r.tipo==='cambios'&&r.objeto==='buzon'&&norm(r.nombre)===k){const c=(r.cambios||[]).find(c=>c.c===col);if(c&&numero(c.v))return String(c.v)}
+ const b=buzones.find(b=>b.k===k),v=b?b.v[FL.buzon.findIndex(x=>x.c===col)]:null;return numero(v)?String(v):''}
 const buzonDeCota=c=>String(cur.n).split(/\s+al\s+/i)[COTAS.indexOf(c)]||'';
 // La cota de salida o llegada es la del fondo, salvo que el Excel ya tenga otra escrita.
 function cotaBase(c){const i=iT(c),ev=i>=0?valExcel(i):null,b=buzonDeCota(c);return numero(ev)&&!mismo(ev,cotaFondo(b,true))?String(ev):cotaFondo(b)||(numero(ev)?String(ev):'')}
@@ -124,6 +124,17 @@ function verCal(vivo={}){if(!cal||!$('calI'))return{};const q=enCola();let cola=
 const iS=c=>FL.tramo?FL.tramo.findIndex(x=>x.h==='MECANICA DE SUELOS'&&x.c===c):-1;
 const CAMA={ROCOSO:'0.15',NORMAL:'0.10',AMBOS:'0.125'};
 // La PC llena en el Excel la excavación, la cama y las alturas; de aquí solo van el terreno y los metros en rocoso.
+// Altura de excavación = altura de topografía (promedio de tapa menos cota del tramo, en los dos buzones) + cama. Redondea hacia arriba a 3 decimales, como el Excel.
+function altura(s,l,ter,soloExcel){const[b1,b2]=COTAS.map(buzonDeCota),t1=numero(cotaFondo(b1,soloExcel,'COTA TAPA')),t2=numero(cotaFondo(b2,soloExcel,'COTA TAPA')),a=numero(s),b=numero(l);
+ if(!t1||!t2)return{falta:'la cota tapa de '+[!t1&&b1,!t2&&b2].filter(Boolean).join(' y ')};
+ if(!a||!b)return{falta:'la cota de salida o de llegada'};
+ const h=(t1-a+t2-b)/2;return{h,he:Math.ceil(+((h+ +CAMA[ter])*1000).toFixed(3))/1000}}
+function textoAltura(val,ter){const iA=iS('ALTURA');if(iA<0||!CAMA[ter])return'';
+ const cot=c=>{const i=iT(c),v=val(i);return i in edits||i in cal.vivo||enCola()[fkey(FL.tramo[i])]?v:cotaBase(c)};
+ const x=altura(cot('CS 1'),cot('CLL 2'),ter),ex=numero(valExcel(iA)),te=valExcel(iS('TERRENO')),b=ex&&CAMA[te]?altura(valExcel(iT('CS 1')),valExcel(iT('CLL 2')),te,true):{};
+ const c=x.falta?'Falta '+x.falta+' para calcular la altura de excavación.':'Altura de excavación: '+x.he.toFixed(3)+' m (topografía '+x.h.toFixed(3)+' + cama '+CAMA[ter]+').'+(x.h<=0?' Revisa las cotas.':'');
+ // una altura distinta a la fórmula fue escrita a mano: el programa de la PC la respeta
+ return' '+c+(b.he&&Math.abs(b.he-ex)>.002?' En el Excel está '+ex+' m, escrita a mano, y se conserva.':'')}
 function verSuelo(li,vivo={}){const iT1=iS('TERRENO'),iR=iS('LONG EXCA 1');if(iT1<0||iR<0||!$('sueN'))return;
  const q=enCola(),val=i=>i in vivo?vivo[i]:i in edits?edits[i]:q[fkey(FL.tramo[i])]?.v??valExcel(i)??'';
  const ter=val(iT1),amb=ter==='AMBOS',tot=numero(li)?numero(li)-1.6:null;
@@ -136,6 +147,7 @@ function verSuelo(li,vivo={}){const iT1=iS('TERRENO'),iR=iS('LONG EXCA 1');if(iT
  else{t='Excavación total: '+tot.toFixed(3)+' m (inclinada − 1.60). ';
   if(amb&&!vivo.n){if(mal)err='Escribe solo números en la excavación.';else if(!nr)err='Escribe los metros en rocoso o en normal; el otro sale solo.';else if(nr>=tot-5e-4)err='Cada terreno tiene que ser menor que la excavación total.'}
   t+=err||'Cama de arena: '+CAMA[ter]+' m.'}
+ cal.vivo=vivo;if(!err)t+=textoAltura(val,ter);
  if(!('n'in vivo))$('sueN').value=nr&&tot&&nr<tot?(tot-nr).toFixed(3):'';
  $('sueR').textContent=t;cal.sue={err,tot,ter,iT1,iR}}
 // metros en normal -> metros en rocoso
@@ -167,6 +179,7 @@ function pintarFicha(){
 function campo(x,i,ev,q){id='f'+i,co=tipo==='tramo'&&esCota(x),ba=co?cotaBase(x.c):'',fo=co?cotaFondo(buzonDeCota(x.c)):'',ex=co?(!fo?'el buzón no tiene cota de fondo':mismo(ba,fo)?'igual al fondo del buzón':'fondo del buzón: '+esc(fo)):ev!==null&&ev!==''?'Excel: '+esc(ev):'vacío en Excel',v=i in edits?edits[i]:co?ba:tipo==='tramo'&&i===iS('LONG EXCA 1')&&iS('TERRENO')>=0&&valExcel(iS('TERRENO'))!=='AMBOS'?'':ev;
  const qq=q?`<div class="q">En cola: ${esc(q.v)} (${esc(quien(q.autor))}, ${esc(hora(q.creado))})</div>`:'';
  let inp;
+ if(tipo==='tramo'&&i===iS('ALTURA'))return''; // se muestra con el cálculo del terreno
  if(x.fijo&&ev!==null&&ev!=='')return`<div class="fl" id="w${i}"><label>${esc(x.l)}<span class="ex">viene del Excel</span></label><div>${esc(ev)}</div></div>`;
  if(x.t==='st')inp=`<div class="seg st" id="${id}" data-i="${i}">${x.o.map(o=>`<button type="button" data-v="${esc(o)}" aria-pressed="${v===o}">${esc(o==='SIN APROBAR'?'Sin aprobar':o==='NO APLICA'?'No aplica':o[0]+o.slice(1).toLowerCase())}</button>`).join('')}</div>`;
  else if(x.t==='sel'||x.c==='CUADRANTE'){const o=x.c==='CUADRANTE'?[...new Set((CAT.cuad||[]).map(c=>String(c[0])))]:[...x.o];if(v!==null&&v!==''&&!o.includes(String(v)))o.unshift(String(v));inp=`<select id="${id}" data-i="${i}"><option value=""></option>${o.map(z=>`<option ${String(v)===z?'selected':''}>${esc(z)}</option>`).join('')}</select>`}

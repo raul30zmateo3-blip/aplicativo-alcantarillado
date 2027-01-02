@@ -146,7 +146,10 @@ if ($Catalogo) {
     $r0 = $filaDe['TOPOGRAFIA'][$name]; $vals = New-Object System.Collections.ArrayList
     $rs = $filaDe[$MS][$name]; $ter = $null
     if ($rs) { $hS = Hoja $MS; $q = @('TIPO DE SUELO 1','LONG EXCA 1','TIPO DE SUELO 2','LONG EXCA 2' | ForEach-Object { $D[$MS][$rs, (Col $hS $_)] }); $ter = Terreno $q[0] $q[1] $q[2] $q[3] }
-    foreach ($f in $FT) { if ($f.h -eq $MS -and $f.c -eq 'TERRENO') { [void]$vals.Add($ter); continue }; $rr = $filaDe[$f.h][$name]; if ($rr) { [void]$vals.Add((Conv $D[$f.h][$rr, (Col (Hoja $f.h) $f.c)] $f.t)) } else { [void]$vals.Add($null) } }
+    foreach ($f in $FT) { if ($f.h -eq $MS -and $f.c -eq 'TERRENO') { [void]$vals.Add($ter); continue }
+      # altura de excavación (topografía + cama) del terreno que se usa
+      if ($f.h -eq $MS -and $f.c -eq 'ALTURA') { [void]$vals.Add($(if ($ter) { Conv $D[$MS][$rs, (Col $hS $(if ($ter -eq 'NORMAL') { 'H excavac (m)+CAMA2' } else { 'H excavac (m)+CAMA' }))] 'num' } else { $null })); continue }
+      $rr = $filaDe[$f.h][$name]; if ($rr) { [void]$vals.Add((Conv $D[$f.h][$rr, (Col (Hoja $f.h) $f.c)] $f.t)) } else { [void]$vals.Add($null) } }
     [void]$tr.Add(@($name, (Conv $D['TOPOGRAFIA'][$r0,$cC] 'num'), $D['TOPOGRAFIA'][$r0,$cE], $vals.ToArray()))
   }
   $hB = Hoja $B; $arr = $D[$B]; $cBZ = Col $hB 'BZ'; $cBC = Col $hB 'CUADRANTE'; $cBE = Col $hB 'ESTADO DE BUZON'
@@ -250,7 +253,7 @@ try {
         $perm = $PERMITIDO[[string]$r.objeto]; if (-not $perm) { throw 'El registro no dice si es tramo o buzón' }
         foreach ($c0 in $r.cambios) {
           $f = $perm["$($c0.h)|$($c0.c)"]
-          if (-not $f) { $omit += "$($c0.l): el aplicativo no puede llenar ese campo"; continue }
+          if (-not $f -or ($f.h -eq $MS -and $f.c -eq 'ALTURA')) { $omit += "$($c0.l): el aplicativo no puede llenar ese campo"; continue }
           $c = [pscustomobject]@{ h = $f.h; c = $f.c; t = $f.t; d = $f.d; l = $c0.l; v = $c0.v; antes = $c0.antes }
           if ($f.t -eq 'st' -and [string]$c.v -ne '' -and $f.o -cnotcontains [string]$c.v) { $omit += "$($c.l): estado no válido"; continue }
           if ($c.h -eq $MS -and $c.c -in 'TERRENO','LONG EXCA 1') { $suelo[$c.c] = $c; continue }  # van juntos, después de la LH y las cotas
