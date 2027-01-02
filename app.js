@@ -287,6 +287,63 @@ $('dh').ontoggle=()=>pintarCola();
 $('pend').onclick=async e=>{const b=e.target.closest('[data-del]');if(!b)return;if(b.dataset.c!=='1'){b.dataset.c='1';b.textContent='¿Seguro?';return}try{
  if(b.dataset.loc){if(enviando){toast('Se está enviando. Espera un momento.');return}await MEM.sacar(b.dataset.del);salida=salida.filter(x=>x.uid!==b.dataset.del);juntar();return}
  await rpc('app_quitar',{p_token:codigo,p_id:b.dataset.del});recientes=recientes.filter(x=>x.id!==b.dataset.del);refrescar()}catch(err){toast('No se pudo quitar: '+(err.message||err))}};
+// --- historial: descarga en Excel todo lo que el permiso de la persona deja ver (lo decide la base de datos) ---
+const TIPOS={tramo:'Tramo',buzon:'Buzón',dom:'Domiciliaria'};
+const CAMPOS=[['ini','Buzón inicial'],['fin','Buzón final'],['cuadrante','Cuadrante'],['estadoRed','Estado'],['cotaTapa','Cota tapa','num'],['cotaFondo','Cota fondo','num'],['lh','LH','num'],['frente','Frente'],['sector','Sector'],['calle','Calle'],['cred','Condición de la red'],['cconexion','Condición de la conexión'],['tipoConexion','Tipo de conexión'],['obs','Observación']];
+function datosDe(r){if(esCambio(r))return(r.cambios||[]).map(c=>[c.l||c.c,c.antes,c.v===''?'(borrar)':c.v,c.t]);
+ if(r.partidaNombre||r.estado)return[[r.partidaNombre,null,r.estado]];
+ return CAMPOS.filter(([k])=>r[k]!==undefined&&r[k]!==null&&r[k]!=='').map(([k,l,t])=>[l,null,r[k],t])}
+const estadoDe=r=>r.local?'Por enviar (en este celular)':!r.aplicado?'En cola':r.conflicto||String(r.resultado||'').startsWith('Error')?'Por revisar':'En el Excel';
+// Archivo .xlsx: un zip con hojas XML. El texto va siempre como texto, así nada escrito en un registro se ejecuta como fórmula.
+const xml=s=>String(s??'').replace(/[^\t\n\r\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu,' ').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const fechaX=ms=>({f:(ms-new Date(ms).getTimezoneOffset()*60000)/864e5+25569});
+function hojaX(anchos,filas){const col=i=>String.fromCharCode(65+i);
+ const celda=(v,i,n)=>v===null||v===undefined||v===''?'':v.f?`<c r="${col(i)}${n}" s="2"><v>${v.f}</v></c>`:typeof v==='number'?`<c r="${col(i)}${n}" s="3"><v>${v}</v></c>`:`<c r="${col(i)}${n}" s="${n===1?1:3}" t="inlineStr"><is><t xml:space="preserve">${xml(v)}</t></is></c>`;
+ return`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${anchos.map((w,i)=>`<col min="${i+1}" max="${i+1}" width="${w}" customWidth="1"/>`).join('')}</cols><sheetData>${filas.map((f,j)=>`<row r="${j+1}">${f.map((v,i)=>celda(v,i,j+1)).join('')}</row>`).join('')}</sheetData><autoFilter ref="A1:${col(anchos.length-1)}${filas.length}"/></worksheet>`}
+const CRC=Array.from({length:256},(_,n)=>{for(let k=0;k<8;k++)n=n&1?0xEDB88320^(n>>>1):n>>>1;return n>>>0});
+async function zip(archivos){const partes=[],indice=[];let pos=0,largo=0;
+ for(const[nombre,texto]of archivos){const n=new TextEncoder().encode(nombre),d=new TextEncoder().encode(texto);let crc=~0,c=d,modo=0;
+  for(const b of d)crc=CRC[(crc^b)&255]^(crc>>>8);
+  try{c=new Uint8Array(await new Response(new Blob([d]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer());modo=8}catch(e){c=d}
+  const cab=central=>{const h=new DataView(new ArrayBuffer(central?46:30)),o=central?2:0;h.setUint32(0,central?0x02014b50:0x04034b50,true);if(central)h.setUint16(4,20,true);
+   h.setUint16(4+o,20,true);h.setUint16(6+o,0x800,true);h.setUint16(8+o,modo,true);h.setUint16(12+o,33,true);h.setUint32(14+o,~crc>>>0,true);h.setUint32(18+o,c.length,true);h.setUint32(22+o,d.length,true);h.setUint16(26+o,n.length,true);if(central)h.setUint32(42,pos,true);return h};
+  partes.push(cab(false),n,c);indice.push(cab(true),n);pos+=30+n.length+c.length;largo+=46+n.length}
+ const fin=new DataView(new ArrayBuffer(22));fin.setUint32(0,0x06054b50,true);fin.setUint16(8,archivos.length,true);fin.setUint16(10,archivos.length,true);fin.setUint32(12,largo,true);fin.setUint32(16,pos,true);
+ return new Blob([...partes,...indice,fin],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})}
+function libroX(hojas){const c='http://schemas.openxmlformats.org/',h='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',of=c+'officeDocument/2006/relationships',ct='application/vnd.openxmlformats-officedocument.spreadsheetml.';
+ return zip([['[Content_Types].xml',`${h}<Types xmlns="${c}package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/xl/workbook.xml" ContentType="${ct}sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="${ct}styles+xml"/>${hojas.map((_,i)=>`<Override PartName="/xl/hoja${i+1}.xml" ContentType="${ct}worksheet+xml"/>`).join('')}</Types>`],
+  ['_rels/.rels',`${h}<Relationships xmlns="${c}package/2006/relationships"><Relationship Id="r1" Type="${of}/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
+  ['xl/workbook.xml',`${h}<workbook xmlns="${c}spreadsheetml/2006/main" xmlns:r="${of}"><sheets>${hojas.map((x,i)=>`<sheet name="${xml(x[0])}" sheetId="${i+1}" r:id="r${i+1}"/>`).join('')}</sheets></workbook>`],
+  ['xl/_rels/workbook.xml.rels',`${h}<Relationships xmlns="${c}package/2006/relationships">${hojas.map((_,i)=>`<Relationship Id="r${i+1}" Type="${of}/worksheet" Target="hoja${i+1}.xml"/>`).join('')}<Relationship Id="r99" Type="${of}/styles" Target="styles.xml"/></Relationships>`],
+  ['xl/styles.xml',`${h}<styleSheet xmlns="${c}spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="dd/mm/yyyy\\ hh:mm"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF00463C"/></patternFill></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="4"><xf/><xf fontId="1" fillId="2" applyFont="1" applyFill="1" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf><xf numFmtId="164" applyNumberFormat="1" applyAlignment="1"><alignment horizontal="left" vertical="top"/></xf><xf applyAlignment="1"><alignment horizontal="left" vertical="top" wrapText="1"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`],
+  ...hojas.map((x,i)=>[`xl/hoja${i+1}.xml`,hojaX(x[1],x[2])])])}
+function libroHistorial(rs){const P=new Map(),det=[];
+ const num=(v,t)=>t==='num'&&/^-?\d+(\.\d+)?$/.test(String(v))?+v:v;
+ for(const r of rs){const a=r.autor||'(sin nombre)',e=estadoDe(r),ds=datosDe(r);
+  const k=norm(a),p=P.get(k)||{n:0,d:0,x:0,c:0,v:0,a:r.creado,z:r.creado};P.set(k,p);p.a0=a;p.n++;if(esCambio(r))p.d+=ds.length;p[e==='En el Excel'?'x':e==='Por revisar'?'v':'c']++;p.a=Math.min(p.a,r.creado);p.z=Math.max(p.z,r.creado);
+  for(const d of ds.length?ds:[[]])det.push([fechaX(r.creado),a,TIPOS[r.objeto]||'',/nuevo/.test(r.tipo)?'Creó':'Llenó o corrigió',r.nombre,r.objeto==='dom'?r.ini+' al '+r.fin:'',d[0],num(d[1],d[3]),num(d[2],d[3]),e,r.resultado,r.aplicado&&r.aplicado_en?fechaX(Date.parse(r.aplicado_en)):null])}
+ return libroX([['Resumen',[30,12,14,12,12,12,18,18],[['Persona','Registros','Datos llenados','En el Excel','En cola','Por revisar','Primer registro','Último registro'],...[...P].sort((a,b)=>b[1].n-a[1].n).map(([,p])=>[p.a0,p.n,p.d,p.x,p.c,p.v,fechaX(p.a),fechaX(p.z)])]],
+  ['Detalle',[17,26,13,16,26,24,38,16,18,16,44,17],[['Fecha del registro','Persona','Tipo','Qué hizo','Nombre','Tramo de la domiciliaria','Dato','Antes','Registrado','Estado','Resultado','Pasó al Excel'],...det]]])}
+async function traerHistorial(aviso){const todo=[];let u=null;
+ for(;;){const a=await rpc('app_historial',{p_token:codigo,p_desde:u?u.creado:null,p_id:u?u.id:''},60000);todo.push(...a);if(a.length<1000)break;u=a[a.length-1];aviso(todo.length)}
+ const rs=todo.map(x=>({...x.data,id:x.id,autor:x.autor,creado:typeof x.data.creado==='number'?x.data.creado:Date.parse(x.creado),aplicado:x.aplicado,conflicto:x.conflicto,resultado:x.resultado,aplicado_en:x.aplicado_en})),v=new Set(rs.map(r=>r.uid));
+ return[...rs,...salida.filter(it=>!v.has(it.uid)).map(it=>({...it.data,autor:it.autor,local:true,resultado:it.error?'No se aceptó: '+it.error:''}))].sort((a,b)=>a.creado-b.creado)}
+// En iPhone el archivo se entrega con el menú Compartir, que exige un toque propio: por eso el botón cambia a "Guardar archivo".
+const iPhone=/iPhone|iPad|iPod/.test(navigator.userAgent)||(/Mac/.test(navigator.userAgent)&&navigator.maxTouchPoints>1);
+let archivo=null;
+const botonHist=()=>{$('bajar').textContent=archivo?'Guardar archivo':'Descargar en Excel'};
+$('bajar').onclick=async()=>{const b=$('bajar'),w=$('hst');
+ if(archivo){try{await navigator.share({files:[archivo]});archivo=null;botonHist()}catch(e){if(e.name!=='AbortError'){w.textContent='No se pudo guardar. Intenta otra vez.';archivo=null;botonHist()}}return}
+ b.disabled=true;w.textContent='Preparando tu historial…';
+ try{const rs=await traerHistorial(n=>{w.textContent='Preparando tu historial… '+n+' registros'});
+  if(!rs.length){w.textContent='Todavía no hay registros para descargar.';return}
+  const nombre='historial-'+(jefe()?'todos':ses.usuario)+'-'+today()+'.xlsx',bl=await libroHistorial(rs),f=new File([bl],nombre,{type:bl.type});
+  const txt=rs.length+' registro(s) desde el '+new Date(rs[0].creado).toLocaleDateString('es-PE')+'.';
+  if(iPhone&&navigator.canShare&&navigator.canShare({files:[f]})){archivo=f;botonHist();w.textContent='Listo: '+txt+' Toca Guardar archivo.';return}
+  const a=document.createElement('a');a.href=URL.createObjectURL(bl);a.download=nombre;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+  w.textContent='Descargado: '+nombre+' · '+txt}
+ catch(e){if(e.codigo){w.textContent='';pedirIngreso()}else w.textContent=/app_historial/.test(e.message)?'La descarga todavía no está activada en la base de datos. Avisa al responsable.':e.message==='no hay señal'?'Para descargar el historial necesitas internet.':'No se pudo descargar: '+e.message}
+ finally{b.disabled=false}};
 // --- guardar y enviar ---
 // Todo registro se guarda primero en el celular y sale de ahí solo cuando el servidor lo recibió.
 // Devuelve true si ya se envió y false si quedó por enviar.
@@ -371,7 +428,7 @@ $('fu').onsubmit=async e=>{e.preventDefault();$('uw').textContent='';try{verClav
 $('ul').onclick=async e=>{const b=e.target.closest('[data-u]');if(!b)return;if(b.dataset.c!=='1'){b.dataset.c='1';b.textContent='¿Seguro?';return}
  try{const u=users.find(x=>x.id===b.dataset.u);if(b.dataset.a==='clave')verClave(await rpc('usuarios_restablecer',{p_token:codigo,p_id:u.id}));else await rpc('usuarios_activar',{p_token:codigo,p_id:u.id,p_activo:!u.activo});cargarUsuarios()}catch(err){toast(err.message)}};
 let iniciado=false;
-async function iniciar(){for(const q of ['login','clave'])$(q).hidden=true;document.querySelector('nav').hidden=false;$('tu').hidden=!jefe();$('solo').hidden=jefe();$('yo').textContent=me+' ('+ses.usuario+')';db=true;document.querySelector('nav button[data-tab=reg]').click();
+async function iniciar(){for(const q of ['login','clave'])$(q).hidden=true;document.querySelector('nav').hidden=false;$('tu').hidden=!jefe();$('solo').hidden=jefe();$('hq').textContent=jefe()?'Todo lo que registró el personal desde que se empezó a usar el aplicativo.':'Todo lo que registraste desde que empezaste a usar el aplicativo.';$('yo').textContent=me+' ('+ses.usuario+')';db=true;document.querySelector('nav button[data-tab=reg]').click();
  if(!iniciado){iniciado=true;
   // primero lo guardado en el celular, luego lo nuevo del servidor
   const[c,r,s]=await Promise.all([MEM.get('catalogo'),MEM.get('registros'),MEM.salida().catch(()=>[])]);

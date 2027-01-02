@@ -255,6 +255,27 @@ begin
       (select * from public.registros r where r.aplicado and (u.rol = 'responsable' or r.usuario = u.id) order by r.aplicado_en desc nulls last limit 300)) x), '[]'::jsonb);
 end $$;
 
+-- Nombre sin tildes, mayúsculas ni espacios de más, para reconocer los registros hechos antes de que hubiera usuarios.
+create or replace function privado.nombre_igual(p text) returns text
+language sql immutable set search_path = '' as $$
+  select translate(regexp_replace(lower(trim(coalesce(p, ''))), '\s+', ' ', 'g'), 'áéíóúüñ', 'aeiouun') $$;
+revoke all on function privado.nombre_igual(text) from public, anon, authenticated;
+
+-- Historial completo para descargar, del más antiguo al más nuevo y de 1000 en 1000.
+-- Mismo permiso que app_registros: el personal de campo recibe solo lo suyo y el responsable todo.
+-- Los registros antiguos (sin usuario) son de quien tenga exactamente ese nombre; el nombre solo lo pone el responsable.
+create or replace function public.app_historial(p_token text, p_desde timestamptz default null, p_id text default '') returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare u privado.usuarios := privado.sesion(p_token); nm text := privado.nombre_igual(u.nombre);
+begin
+  return coalesce((select jsonb_agg(jsonb_build_object('id', x.id, 'data', x.data, 'autor', x.autor, 'creado', x.creado, 'aplicado', x.aplicado,
+      'conflicto', x.conflicto, 'resultado', x.resultado, 'aplicado_en', x.aplicado_en) order by x.creado, x.id)
+    from (select * from public.registros r
+      where (u.rol = 'responsable' or r.usuario = u.id or (r.usuario is null and privado.nombre_igual(r.autor) = nm))
+        and (p_desde is null or (r.creado, r.id) > (p_desde, coalesce(p_id, '')))
+      order by r.creado, r.id limit 1000) x), '[]'::jsonb);
+end $$;
+
 create or replace function public.app_guardar(p_token text, p_data jsonb) returns text
 language plpgsql security definer set search_path = '' as $$
 declare u privado.usuarios := privado.sesion(p_token); d jsonb := privado.limpiar(p_data); nid text;
