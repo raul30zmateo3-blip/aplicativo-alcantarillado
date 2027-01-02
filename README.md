@@ -34,6 +34,12 @@ Altura de excavación: altura de topografía (promedio de los dos buzones) más 
 `TERRENO` no es una columna del Excel: `aplicar_cola.ps1` lo convierte en TIPO DE SUELO, LONG EXCA, CAMA DE ARENA y alturas
 (1 = rocoso, 2 = normal), con las mismas fórmulas de las filas llenadas a mano.
 
+## Historial
+
+En la pestaña Cola, "Descargar en Excel" baja todos los registros desde el primer día: el personal de campo los suyos y el responsable los de todos.
+El permiso lo aplica la base de datos (`app_historial`). Los registros hechos antes de que hubiera usuarios se reconocen por el nombre:
+si no es igual al del usuario, solo los descarga el responsable. Un registro que se quitó de la cola no queda en el historial.
+
 ## Seguridad
 
 - El personal de campo ve y quita solo sus registros; el responsable ve todo y crea usuarios en la pestaña Usuarios. Lo comprueba la base de datos, no la página.
